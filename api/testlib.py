@@ -72,3 +72,27 @@ def leave_empty() -> None:
     """Dipakai sebagai tearDownModule: kosongkan lagi database setelah modul tes selesai."""
     with connect() as conn:
         _wipe(conn)
+
+
+TEST_PASSWORD = "rahasia-uji-123"
+
+
+def session_user(conn, user_id) -> dict:
+    """Akun lengkap seperti yang diterima API setelah login."""
+    import auth
+
+    return auth.user_for(conn, auth.start_session(conn, user_id))
+
+
+def new_company(conn, company: str, email: str) -> dict:
+    import auth
+
+    return session_user(conn, auth.signup(conn, company, f"Owner {company}", email, TEST_PASSWORD)["id"])
+
+
+def add_member(conn, owner: dict, role: str, email: str, name: str | None = None) -> dict:
+    import auth
+
+    token = auth.create_invite(conn, owner, role)
+    user = auth.accept_invite(conn, token, name or email.split("@")[0].title(), email, TEST_PASSWORD)
+    return session_user(conn, user["id"])

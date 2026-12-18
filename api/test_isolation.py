@@ -19,8 +19,9 @@ tearDownModule = leave_empty
 PASSWORD = "rahasia-uji-123"
 TENANT_TABLES = [
     "users", "tenant_settings", "price_tiers", "glossary", "regions", "categories", "products",
-    "customers", "sales_targets", "invoices", "invoice_lines", "audit_log",
+    "customers", "sales_targets", "invoices", "invoice_lines", "audit_log", "quotes", "quote_lines",
 ]
+EMPTY_IN_FIXTURES = {"audit_log", "quotes", "quote_lines"}
 ANALYTICS_VIEWS = ["sales_lines", "invoices", "sales_targets", "products", "customers"]
 
 
@@ -51,7 +52,7 @@ class IsolationTest(unittest.TestCase):
                     rows = self.rows(tenant, f"SELECT DISTINCT tenant_id FROM {table}")
                     seen = {r["tenant_id"] for r in rows}
                     self.assertLessEqual(seen, {tenant})
-                    if table != "audit_log":  # tenant demo belum punya catatan audit
+                    if table not in EMPTY_IN_FIXTURES:  # data uji tidak membuat audit atau penawaran
                         self.assertEqual(seen, {tenant})
         self.assertEqual([r["id"] for r in self.rows(self.a, "SELECT id FROM tenants")], [self.a])
 

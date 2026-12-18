@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useMe } from "@/components/Session";
 import { Alert } from "@/components/ui";
@@ -44,7 +45,12 @@ export default function HomePage() {
             ))}
           </section>
           {data.counts.products === 0 && (
-            <Alert tone="success">Ruang kerja Anda masih kosong: belum ada produk, pelanggan, dan riwayat penjualan.</Alert>
+            <Alert tone="success">
+              Ruang kerja Anda masih kosong.{" "}
+              {me.permissions.includes("manage_catalog")
+                ? <>Mulai dengan import <Link href="/produk" className="font-medium underline">produk</Link> dan <Link href="/pelanggan" className="font-medium underline">pelanggan</Link> dari CSV, lalu buat penawaran pertama.</>
+                : "Minta owner atau manajer mengimpor produk dan pelanggan."}
+            </Alert>
           )}
           <section className="grid gap-4 md:grid-cols-2">
             <div className="rounded-2xl border border-slate-200 bg-white p-5">

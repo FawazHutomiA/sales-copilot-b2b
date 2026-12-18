@@ -80,5 +80,28 @@ class ApiTest(unittest.TestCase):
         self.assertEqual([t["name"] for t in overview["price_tiers"]], ["Eceran", "Grosir", "Partai"])
 
 
+    def test_catalog_and_quote_over_http(self):
+        client = self.client
+        self.signup(client)
+        bad = client.post("/api/products/import", headers=HEADERS,
+                          json={"csv": "sku,nama,kategori,satuan,harga_pokok,harga_dasar\nA,B,C,pcs,10,5\n"})
+        self.assertEqual(bad.status_code, 400)
+        self.assertEqual(bad.json()["errors"], [{"row": 2, "message": "harga_dasar tidak boleh di bawah harga_pokok."}])
+        ok = client.post("/api/products/import", headers=HEADERS,
+                         json={"csv": "sku;nama;kategori;satuan;harga_pokok;harga_dasar\nA;Barang;C;pcs;80.000;100.000\n"})
+        self.assertEqual(ok.json(), {"created": 1, "updated": 0})
+        client.post("/api/customers/import", headers=HEADERS, json={"csv": "nama,tipe,wilayah\nTB X,toko,Barat\n"})
+        product = client.get("/api/products").json()["products"][0]["id"]
+        customer = client.get("/api/customers").json()["customers"][0]["id"]
+        body = {"customer_id": customer, "lines": [{"product_id": product, "qty": 10, "discount_pct": 0}]}
+        self.assertEqual(client.post("/api/quotes/preview", headers=HEADERS, json=body).json()["summary"]["total"], 970_000)
+        quote = client.post("/api/quotes", headers=HEADERS, json=body).json()
+        self.assertEqual([q["id"] for q in client.get("/api/quotes").json()["quotes"]], [quote["id"]])
+        rejected = client.post("/api/quotes", headers=HEADERS,
+                               json={**body, "lines": [{"product_id": product, "qty": 1, "discount_pct": 20}]})
+        self.assertEqual(rejected.status_code, 400)
+        self.assertEqual(client.delete(f"/api/quotes/{quote['id']}", headers=HEADERS).json(), {"ok": True})
+
+
 if __name__ == "__main__":
     unittest.main()

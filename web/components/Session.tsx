@@ -17,6 +17,9 @@ export function useMe(): Me {
 
 const NAV = [
   { href: "/", label: "Beranda", permission: null },
+  { href: "/penawaran", label: "Penawaran", permission: "quote" },
+  { href: "/produk", label: "Produk", permission: null },
+  { href: "/pelanggan", label: "Pelanggan", permission: null },
   { href: "/tim", label: "Tim", permission: "view_team" },
 ];
 
@@ -50,7 +53,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <nav className="flex gap-1">
             {links.map((n) => (
               <Link key={n.href} href={n.href}
-                className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${pathname === n.href ? "bg-brand-50 text-brand-800" : "text-slate-600 hover:bg-slate-50"}`}>
+                className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${(n.href === "/" ? pathname === "/" : pathname.startsWith(n.href)) ? "bg-brand-50 text-brand-800" : "text-slate-600 hover:bg-slate-50"}`}>
                 {n.label}
               </Link>
             ))}

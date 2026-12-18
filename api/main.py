@@ -13,6 +13,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 import auth
+import catalog
+import quotes
 from db import as_tenant, connect, database_url
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -37,6 +39,14 @@ async def require_client_header(request: Request, call_next):
     if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get(name) != value:
         return JSONResponse({"detail": "Permintaan ditolak"}, status_code=403)
     return await call_next(request)
+
+
+@app.exception_handler(auth.AppError)
+async def app_error(request: Request, error: auth.AppError):
+    body = {"detail": error.message}
+    if getattr(error, "errors", None):
+        body["errors"] = error.errors
+    return JSONResponse(body, status_code=error.status)
 
 
 def database():
@@ -111,6 +121,26 @@ class AcceptInvite(BaseModel):
 
 class MemberUpdate(BaseModel):
     disabled: bool
+
+
+class CsvUpload(BaseModel):
+    csv: str
+
+
+class QuoteLine(BaseModel):
+    product_id: int
+    qty: int
+    discount_pct: float = 0
+
+
+class QuoteBody(BaseModel):
+    customer_id: int | None = None
+    lines: list[QuoteLine]
+    note: str | None = None
+
+
+def _lines(body: QuoteBody) -> list[dict]:
+    return [line.model_dump() for line in body.lines]
 
 
 @app.get("/api/health")
@@ -201,3 +231,58 @@ def overview(user=Depends(current_user), conn=Depends(database)):
         "settings": {k: float(v) for k, v in settings.items()} if settings else None,
         "price_tiers": [{**t, "discount_pct": float(t["discount_pct"])} for t in tiers],
     }
+
+
+# ---------------------------------------------------------------- katalog
+
+@app.get("/api/products")
+def products(q: str = "", user=Depends(current_user), conn=Depends(database)):
+    return {"products": catalog.list_products(conn, user, q)}
+
+
+@app.post("/api/products/import")
+def import_products(body: CsvUpload, user=Depends(current_user), conn=Depends(database)):
+    return catalog.import_products(conn, user, body.csv)
+
+
+@app.get("/api/customers")
+def customers(q: str = "", user=Depends(current_user), conn=Depends(database)):
+    return {"customers": catalog.list_customers(conn, user, q)}
+
+
+@app.post("/api/customers/import")
+def import_customers(body: CsvUpload, user=Depends(current_user), conn=Depends(database)):
+    return catalog.import_customers(conn, user, body.csv)
+
+
+# ---------------------------------------------------------------- penawaran
+
+@app.post("/api/quotes/preview")
+def preview_quote(body: QuoteBody, user=Depends(current_user), conn=Depends(database)):
+    return quotes.preview(conn, user, body.customer_id, _lines(body))
+
+
+@app.get("/api/quotes")
+def list_quotes(user=Depends(current_user), conn=Depends(database)):
+    return {"quotes": quotes.list_quotes(conn, user)}
+
+
+@app.post("/api/quotes")
+def create_quote(body: QuoteBody, user=Depends(current_user), conn=Depends(database)):
+    return quotes.create(conn, user, body.customer_id, _lines(body), body.note)
+
+
+@app.get("/api/quotes/{quote_id}")
+def get_quote(quote_id: int, user=Depends(current_user), conn=Depends(database)):
+    return quotes.get(conn, user, quote_id)
+
+
+@app.put("/api/quotes/{quote_id}")
+def update_quote(quote_id: int, body: QuoteBody, user=Depends(current_user), conn=Depends(database)):
+    return quotes.update(conn, user, quote_id, body.customer_id, _lines(body), body.note)
+
+
+@app.delete("/api/quotes/{quote_id}")
+def delete_quote(quote_id: int, user=Depends(current_user), conn=Depends(database)):
+    quotes.delete(conn, user, quote_id)
+    return {"ok": True}

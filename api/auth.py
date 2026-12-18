@@ -18,8 +18,9 @@ from db import as_tenant
 
 ROLES = ("owner", "manager", "sales")
 PERMISSIONS = {
-    "owner": {"quote", "approve", "analytics", "view_team", "manage_team", "manage_settings"},
-    "manager": {"quote", "approve", "analytics", "view_team"},
+    "owner": {"quote", "approve", "analytics", "view_team", "manage_team", "manage_settings",
+              "manage_catalog"},
+    "manager": {"quote", "approve", "analytics", "view_team", "manage_catalog"},
     "sales": {"quote"},
 }
 INVITABLE = ("manager", "sales")
@@ -39,10 +40,15 @@ SCRYPT = {"n": 2**14, "r": 8, "p": 1, "dklen": 32}
 DEFAULT_TIERS = (("Eceran", 1, 0), ("Grosir", 10, 3), ("Partai", 50, 6))
 
 
-class AuthError(Exception):
+class AppError(Exception):
+    """Kesalahan dengan status HTTP dan pesan yang aman ditampilkan ke pengguna."""
+
     def __init__(self, status: int, message: str):
         super().__init__(message)
         self.status, self.message = status, message
+
+
+AuthError = AppError
 
 
 def allowed(user: dict | None, permission: str) -> bool:
