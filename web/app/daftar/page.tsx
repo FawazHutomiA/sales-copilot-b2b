@@ -6,6 +6,7 @@ import { useState, type FormEvent } from "react";
 import { useFieldErrors } from "@/components/FormErrors";
 import { Alert, AuthCard, BUTTON, Field } from "@/components/ui";
 import { api, type Me } from "@/lib/api";
+import { Busy } from "@/components/Loading";
 
 export default function SignupPage() {
   const router = useRouter();
@@ -47,7 +48,7 @@ export default function SignupPage() {
         <Field label="Email" name="email" type="email" autoComplete="email" required error={errors.email} onChange={() => clear("email")} />
         <Field label="Password" name="password" type="password" autoComplete="new-password" required minLength={8} maxLength={72} error={errors.password} onChange={() => clear("password")} />
         <Field label="Konfirmasi password" name="confirm" type="password" autoComplete="new-password" required error={errors.confirm} onChange={() => clear("confirm")} />
-        <button className={`${BUTTON} w-full`} disabled={busy}>{busy ? "Membuat ruang kerja…" : "Daftar"}</button>
+        <button className={`${BUTTON} w-full`} disabled={busy}>{busy ? <Busy>Membuat ruang kerja…</Busy> : "Daftar"}</button>
       </form>
     </AuthCard>
   );

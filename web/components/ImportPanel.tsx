@@ -1,8 +1,10 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { api, ApiError, type RowError } from "@/lib/api";
+import { FileDrop } from "./Controls";
 import { FieldError } from "./FormErrors";
+import { Busy } from "./Loading";
 import { Alert, BUTTON, BUTTON_GHOST } from "./ui";
 
 type Props = {
@@ -17,7 +19,7 @@ type Props = {
 
 /** Panel import CSV: pilih file, kirim, tampilkan hasil atau daftar baris yang salah. */
 export default function ImportPanel({ title, endpoint, template, templateName, columns, onDone }: Props) {
-  const input = useRef<HTMLInputElement>(null);
+  const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState("");
   const [error, setError] = useState("");
   const [rows, setRows] = useState<RowError[]>([]);
@@ -35,7 +37,6 @@ export default function ImportPanel({ title, endpoint, template, templateName, c
     setError("");
     setRows([]);
     setResult("");
-    const file = input.current?.files?.[0];
     if (!file) return setFileError("Pilih file CSV dulu.");
     if (!/\.csv$/i.test(file.name)) return setFileError("File harus berformat .csv (simpan dari Excel sebagai CSV).");
     if (file.size > 2_000_000) return setFileError("File terlalu besar (maksimal 2 MB).");
@@ -43,7 +44,7 @@ export default function ImportPanel({ title, endpoint, template, templateName, c
     try {
       const data = await api<{ created: number; updated: number }>(endpoint, "POST", { csv: await file.text() });
       setResult(`${data.created} data baru ditambahkan, ${data.updated} data diperbarui.`);
-      if (input.current) input.current.value = "";
+      setFile(null);
       onDone();
     } catch (e) {
       setError((e as Error).message);
@@ -73,9 +74,11 @@ export default function ImportPanel({ title, endpoint, template, templateName, c
         ))}
       </dl>
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        <input ref={input} type="file" accept=".csv,text/csv" aria-label="File CSV" onChange={() => setFileError("")}
-          className="text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:text-sm file:font-medium" />
-        <button type="button" onClick={upload} disabled={busy} className={BUTTON}>{busy ? "Mengimpor…" : "Import"}</button>
+        <div className="min-w-72 flex-1">
+          <FileDrop file={file} invalid={!!fileError} hint="Format .csv dari Excel atau Google Sheets, maksimal 2 MB"
+            onFile={(f) => { setFile(f); setFileError(""); setError(""); setRows([]); setResult(""); }} />
+        </div>
+        <button type="button" onClick={upload} disabled={busy} className={BUTTON}>{busy ? <Busy>Mengimpor…</Busy> : "Import"}</button>
       </div>
       <FieldError message={fileError} className="mt-2" />
       {result && <div className="mt-4"><Alert tone="success">{result}</Alert></div>}

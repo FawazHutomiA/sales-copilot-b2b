@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { useMe } from "@/components/Session";
 import { Alert } from "@/components/ui";
 import { api, type Overview } from "@/lib/api";
+import { Skeleton } from "@/components/Loading";
 
 const number = new Intl.NumberFormat("id-ID");
 
@@ -34,6 +35,7 @@ export default function HomePage() {
         <h1 className="mt-1 text-2xl font-semibold">Halo, {me.name.split(" ")[0]}</h1>
       </div>
       {error && <Alert>{error}</Alert>}
+      {!data && !error && <OverviewSkeleton />}
       {data && (
         <>
           <section className="grid grid-cols-2 gap-3 sm:grid-cols-5">
@@ -93,6 +95,29 @@ function Row({ label, value }: { label: string; value: string }) {
     <div className="flex justify-between gap-4">
       <dt className="text-slate-500">{label}</dt>
       <dd className="font-medium tabular-nums">{value}</dd>
+    </div>
+  );
+}
+
+function OverviewSkeleton() {
+  return (
+    <div className="space-y-8" role="status" aria-label="Memuat ringkasan">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+        {Array.from({ length: 5 }, (_, i) => (
+          <div key={i} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
+            <Skeleton className="h-3 w-16" />
+            <Skeleton className="h-7 w-12" />
+          </div>
+        ))}
+      </div>
+      <div className="grid gap-4 md:grid-cols-2">
+        {[0, 1].map((i) => (
+          <div key={i} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5">
+            <Skeleton className="h-4 w-32" />
+            {[0, 1, 2, 3].map((j) => <Skeleton key={j} className="h-3.5 w-full" />)}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

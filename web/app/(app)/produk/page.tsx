@@ -5,6 +5,7 @@ import ImportPanel from "@/components/ImportPanel";
 import { useMe } from "@/components/Session";
 import { Alert, INPUT } from "@/components/ui";
 import { api, formatNumber, rupiah, type Product } from "@/lib/api";
+import { TableSkeleton } from "@/components/Loading";
 
 const TEMPLATE = `sku;nama;kategori;satuan;isi;harga_pokok;harga_dasar;stok
 SMN-50;Semen Portland 50 kg;Semen;sak;50 kg;58000;65000;120
@@ -67,7 +68,7 @@ export default function ProductsPage() {
               </tr>
             </thead>
             <tbody>
-              {!products && <tr><td colSpan={7} className="px-4 py-6 text-slate-400">Memuat…</td></tr>}
+              {!products && <TableSkeleton cols={canManage ? 7 : 6} />}
               {products && shown.length === 0 && (
                 <tr><td colSpan={7} className="px-4 py-8 text-center text-slate-500">
                   {products.length === 0 ? (canManage ? "Belum ada produk. Import dari CSV di atas." : "Belum ada produk.") : "Tidak ada produk yang cocok."}

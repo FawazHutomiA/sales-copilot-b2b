@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { useMe } from "@/components/Session";
 import { Alert, BUTTON, BUTTON_GHOST, INPUT } from "@/components/ui";
 import { api, ROLE_LABEL, type Member, type Role } from "@/lib/api";
+import { TableSkeleton, Busy } from "@/components/Loading";
+import Select from "@/components/Select";
 
 type Invite = { token: string; role: Role; expires_in_days: number };
 
@@ -70,11 +72,9 @@ export default function TeamPage() {
           <h2 className="font-semibold">Undang anggota</h2>
           <p className="mt-1 text-sm text-slate-500">Buat link undangan sekali pakai, lalu kirim ke anggota tim lewat chat atau email.</p>
           <div className="mt-4 flex flex-wrap items-center gap-3">
-            <select value={role} onChange={(e) => setRole(e.target.value as Role)} className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100" aria-label="Peran">
-              <option value="sales">Sales</option>
-              <option value="manager">Manajer</option>
-            </select>
-            <button onClick={createInvite} disabled={busy === "invite"} className={BUTTON}>Buat link undangan</button>
+            <Select label="Peran" hintInButton={false} value={role} onChange={(v) => setRole(v as Role)} className="w-44"
+              options={[{ value: "sales", label: "Sales", hint: "Membuat penawaran untuk pelanggannya" }, { value: "manager", label: "Manajer", hint: "Menyetujui diskon, melihat semua data" }]} />
+            <button onClick={createInvite} disabled={busy === "invite"} className={BUTTON}>{busy === "invite" ? <Busy>Membuat…</Busy> : "Buat link undangan"}</button>
           </div>
           {invite && (
             <div className="mt-4 space-y-2 rounded-xl bg-brand-50 p-3">
@@ -102,7 +102,7 @@ export default function TeamPage() {
             </tr>
           </thead>
           <tbody>
-            {!members && <tr><td colSpan={5} className="px-4 py-6 text-slate-400">Memuat…</td></tr>}
+            {!members && <TableSkeleton cols={canManage ? 5 : 4} />}
             {members?.map((m) => (
               <tr key={m.id} className="border-t border-slate-100">
                 <td className="px-4 py-3">
@@ -120,7 +120,7 @@ export default function TeamPage() {
                   <td className="px-4 py-3 text-right">
                     {m.role !== "owner" && (
                       <button onClick={() => toggle(m)} disabled={busy === m.id} className={BUTTON_GHOST}>
-                        {m.disabled ? "Aktifkan" : "Nonaktifkan"}
+                        {busy === m.id ? <Busy>Menyimpan…</Busy> : m.disabled ? "Aktifkan" : "Nonaktifkan"}
                       </button>
                     )}
                   </td>

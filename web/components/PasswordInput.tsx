@@ -19,7 +19,6 @@ export default function PasswordInput({ className = "", ...props }: Props) {
         onClick={() => setVisible(!visible)}
         aria-label={visible ? "Sembunyikan password" : "Tampilkan password"}
         aria-pressed={visible}
-        title={visible ? "Sembunyikan password" : "Tampilkan password"}
         className="absolute inset-y-0 right-1 my-auto grid h-8 w-9 place-items-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-200"
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round"

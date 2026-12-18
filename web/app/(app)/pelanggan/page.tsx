@@ -5,6 +5,7 @@ import ImportPanel from "@/components/ImportPanel";
 import { useMe } from "@/components/Session";
 import { Alert, INPUT } from "@/components/ui";
 import { api, type Customer } from "@/lib/api";
+import { TableSkeleton } from "@/components/Loading";
 
 const TEMPLATE = `nama;tipe;kota;wilayah;email_sales
 TB Sumber Rejeki;toko bangunan;Bekasi;Jabodetabek;
@@ -64,7 +65,7 @@ export default function CustomersPage() {
               </tr>
             </thead>
             <tbody>
-              {!customers && <tr><td colSpan={5} className="px-4 py-6 text-slate-400">Memuat…</td></tr>}
+              {!customers && <TableSkeleton cols={5} />}
               {customers && shown.length === 0 && (
                 <tr><td colSpan={5} className="px-4 py-8 text-center text-slate-500">
                   {customers.length === 0 ? (canManage ? "Belum ada pelanggan. Import dari CSV di atas." : "Belum ada pelanggan untuk Anda.") : "Tidak ada pelanggan yang cocok."}

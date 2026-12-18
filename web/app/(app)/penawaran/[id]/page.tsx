@@ -7,6 +7,7 @@ import { CheckBadge, StatusBadge } from "@/components/QuoteBits";
 import { useMe } from "@/components/Session";
 import { Alert, BUTTON, BUTTON_GHOST } from "@/components/ui";
 import { api, formatDate, formatNumber, formatPct, rupiah, type Quote } from "@/lib/api";
+import { Busy, PageSkeleton } from "@/components/Loading";
 
 export default function QuotePage() {
   const { id } = useParams<{ id: string }>();
@@ -33,7 +34,7 @@ export default function QuotePage() {
     }
   }
 
-  if (!quote) return error ? <Alert>{error}</Alert> : <p className="text-sm text-slate-400">Memuat…</p>;
+  if (!quote) return error ? <Alert>{error}</Alert> : <PageSkeleton />;
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -51,7 +52,7 @@ export default function QuotePage() {
             <Link href={`/penawaran/${quote.id}/ubah`} className={BUTTON}>Ubah</Link>
             {confirming ? (
               <>
-                <button onClick={remove} disabled={busy} className={`${BUTTON} bg-red-600 hover:bg-red-700`}>Ya, hapus draf</button>
+                <button onClick={remove} disabled={busy} className={`${BUTTON} bg-red-600 hover:bg-red-700`}>{busy ? <Busy>Menghapus…</Busy> : "Ya, hapus draf"}</button>
                 <button onClick={() => setConfirming(false)} className={BUTTON_GHOST}>Batal</button>
               </>
             ) : (

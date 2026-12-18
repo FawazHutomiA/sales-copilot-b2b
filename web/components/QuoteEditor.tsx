@@ -3,7 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { FieldError, INVALID, useFieldErrors } from "./FormErrors";
+import { NumberField, Tooltip } from "./Controls";
+import { FieldError, useFieldErrors } from "./FormErrors";
+import { Busy, Skeleton, Spinner } from "./Loading";
+import Select from "./Select";
 import { useMe } from "./Session";
 import { Alert, BUTTON, BUTTON_GHOST, INPUT } from "./ui";
 import { CheckBadge } from "./QuoteBits";
@@ -39,6 +42,7 @@ export default function QuoteEditor({ quote }: { quote?: Quote }) {
   );
   const [note, setNote] = useState(quote?.note ?? "");
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [pricing, setPricing] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const request = useRef(0);
@@ -58,12 +62,15 @@ export default function QuoteEditor({ quote }: { quote?: Quote }) {
     const id = ++request.current;
     if (!ready) {
       setPreview(null);
+      setPricing(false);
       return;
     }
+    setPricing(true);
     const timer = setTimeout(() => {
       api<Preview>("/api/quotes/preview", "POST", payload(customer, lines, ""))
         .then((p) => id === request.current && setPreview(p))
-        .catch(() => id === request.current && setPreview(null));
+        .catch(() => id === request.current && setPreview(null))
+        .finally(() => id === request.current && setPricing(false));
     }, 350);
     return () => clearTimeout(timer);
   }, [customer, lines]);
@@ -90,7 +97,7 @@ export default function QuoteEditor({ quote }: { quote?: Quote }) {
     }
   }
 
-  if (!customers || !products) return error ? <Alert>{error}</Alert> : <p className="text-sm text-slate-400">Memuat…</p>;
+  if (!customers || !products) return error ? <Alert>{error}</Alert> : <EditorSkeleton />;
   if (customers.length === 0 || products.length === 0) {
     return (
       <Alert>
@@ -100,6 +107,9 @@ export default function QuoteEditor({ quote }: { quote?: Quote }) {
     );
   }
 
+  const productOptions = products.map((x) => ({
+    value: String(x.id), label: x.name, hint: `${x.sku} · ${x.unit}${x.unit_content ? ` · ${x.unit_content}` : ""} · ${rupiah(x.base_price)}`,
+  }));
   const priced = preview?.lines ?? [];
   const summary = preview?.summary;
   return (
@@ -107,30 +117,28 @@ export default function QuoteEditor({ quote }: { quote?: Quote }) {
       {error && <Alert>{error}</Alert>}
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5">
-        <label className="block max-w-md space-y-1.5">
+        <div className="max-w-md space-y-1.5">
           <span className="text-sm font-medium">Pelanggan</span>
-          <select name="customer" required data-label="Pelanggan" value={customer}
-            onChange={(e) => { setCustomer(e.target.value); clear("customer"); }}
-            className={`${INPUT} ${errors.customer ? INVALID : ""}`}>
-            <option value="">Pilih pelanggan</option>
-            {customers.map((c) => <option key={c.id} value={c.id}>{c.name}{c.city && ` · ${c.city}`}</option>)}
-          </select>
+          <Select name="customer" required label="Pelanggan" placeholder="Pilih pelanggan" value={customer}
+            invalid={!!errors.customer} searchable
+            onChange={(v) => { setCustomer(v); clear("customer"); }}
+            options={customers.map((c) => ({ value: String(c.id), label: c.name, hint: [c.type, c.city].filter(Boolean).join(" · ") }))} />
           <FieldError message={errors.customer} />
-        </label>
+        </div>
       </section>
 
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[860px] text-sm">
+          <table className="w-full min-w-[980px] table-fixed text-sm">
             <thead className="bg-slate-50 text-left text-xs text-slate-500">
               <tr>
                 <th className="px-3 py-3 font-medium">Produk</th>
-                <th className="w-24 px-3 py-3 font-medium">Jumlah</th>
-                <th className="w-28 px-3 py-3 font-medium">Diskon tambahan %</th>
-                <th className="px-3 py-3 font-medium">Tingkat</th>
-                <th className="px-3 py-3 text-right font-medium">Harga satuan</th>
-                <th className="px-3 py-3 text-right font-medium">Subtotal</th>
-                <th className="w-10 px-3 py-3" />
+                <th className="w-40 px-3 py-3 font-medium">Jumlah</th>
+                <th className="w-32 px-3 py-3 font-medium">Diskon tambahan</th>
+                <th className="w-32 px-3 py-3 font-medium">Tingkat</th>
+                <th className="w-36 px-3 py-3 text-right font-medium">Harga satuan</th>
+                <th className="w-36 px-3 py-3 text-right font-medium">Subtotal</th>
+                <th className="w-14 px-3 py-3" />
               </tr>
             </thead>
             <tbody>
@@ -139,25 +147,20 @@ export default function QuoteEditor({ quote }: { quote?: Quote }) {
                 return (
                   <tr key={line.key} className="border-t border-slate-100 align-top">
                     <td className="px-3 py-2.5">
-                      <select name={`product_id-${i}`} required data-label="Produk" value={line.product_id}
-                        onChange={(e) => change(line.key, "product_id", e.target.value, i)}
-                        className={`${INPUT} ${errors[`product_id-${i}`] ? INVALID : ""}`}>
-                        <option value="">Pilih produk</option>
-                        {products.map((x) => <option key={x.id} value={x.id}>{x.name} ({x.sku}) · {x.unit}</option>)}
-                      </select>
+                      <Select name={`product_id-${i}`} required label="Produk" placeholder="Pilih produk" value={line.product_id}
+                        invalid={!!errors[`product_id-${i}`]} searchable options={productOptions}
+                        onChange={(v) => change(line.key, "product_id", v, i)} />
                       <FieldError message={errors[`product_id-${i}`]} className="mt-1" />
                       {p && p.status !== "ok" && <div className="mt-1.5"><CheckBadge status={p.status} reason={p.reason} approver={me.role !== "sales"} /></div>}
                     </td>
                     <td className="px-3 py-2.5">
-                      <input name={`qty-${i}`} type="number" required min={1} max={1000000} step={1} data-label="Jumlah"
-                        value={line.qty} onChange={(e) => change(line.key, "qty", e.target.value, i)}
-                        className={`${INPUT} tabular-nums ${errors[`qty-${i}`] ? INVALID : ""}`} />
+                      <NumberField name={`qty-${i}`} required min={1} max={1000000} step={1} data-label="Jumlah" aria-label="Jumlah"
+                        stepper value={line.qty} onValue={(v) => change(line.key, "qty", v, i)} invalid={!!errors[`qty-${i}`]} />
                       <FieldError message={errors[`qty-${i}`]} className="mt-1" />
                     </td>
                     <td className="px-3 py-2.5">
-                      <input name={`discount-${i}`} type="number" min={0} max={100} step={0.01} data-label="Diskon"
-                        value={line.discount} onChange={(e) => change(line.key, "discount", e.target.value, i)}
-                        className={`${INPUT} tabular-nums ${errors[`discount-${i}`] ? INVALID : ""}`} />
+                      <NumberField name={`discount-${i}`} min={0} max={100} step={0.01} data-label="Diskon" aria-label="Diskon tambahan"
+                        suffix="%" value={line.discount} onValue={(v) => change(line.key, "discount", v, i)} invalid={!!errors[`discount-${i}`]} />
                       <FieldError message={errors[`discount-${i}`]} className="mt-1" />
                     </td>
                     <td className="px-3 py-2.5 pt-5 text-slate-600">
@@ -170,9 +173,15 @@ export default function QuoteEditor({ quote }: { quote?: Quote }) {
                     </td>
                     <td className="px-3 py-2.5 pt-5 text-right font-medium tabular-nums">{p ? rupiah(p.line_total) : "–"}</td>
                     <td className="px-3 py-2.5 pt-4">
-                      <button type="button" aria-label="Hapus baris" title="Hapus baris"
-                        onClick={() => setLines((old) => old.filter((l) => l.key !== line.key))}
-                        className="grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600">✕</button>
+                      <Tooltip text="Hapus baris">
+                        <button type="button" aria-label="Hapus baris"
+                          onClick={() => setLines((old) => old.filter((l) => l.key !== line.key))}
+                          className="grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-4 w-4" aria-hidden>
+                            <path d="M4 7h16M9 7V4.5h6V7M6.5 7l.8 12.5h9.4L17.5 7" strokeLinecap="round" strokeLinejoin="round" />
+                          </svg>
+                        </button>
+                      </Tooltip>
                     </td>
                   </tr>
                 );
@@ -185,6 +194,11 @@ export default function QuoteEditor({ quote }: { quote?: Quote }) {
             <button type="button" onClick={() => setLines((old) => [...old, emptyLine()])} className={BUTTON_GHOST}>+ Tambah produk</button>
             <FieldError message={errors.lines} className="mt-1" />
           </div>
+          {pricing && (
+            <span role="status" className="flex items-center gap-2 text-xs font-medium text-brand-700">
+              <Spinner size={14} /> Menghitung harga…
+            </span>
+          )}
           {summary && (
             <dl className="min-w-64 space-y-1 text-sm">
               <div className="flex justify-between gap-6"><dt className="text-slate-500">Harga dasar</dt><dd className="tabular-nums">{rupiah(summary.gross_total)}</dd></div>
@@ -204,14 +218,28 @@ export default function QuoteEditor({ quote }: { quote?: Quote }) {
         <label className="block space-y-1.5">
           <span className="text-sm font-medium">Catatan <span className="font-normal text-slate-400">(opsional)</span></span>
           <textarea name="note" maxLength={1000} rows={3} value={note} onChange={(e) => setNote(e.target.value)}
-            placeholder="Mis. syarat pembayaran atau jadwal kirim" className={INPUT} />
+            placeholder="Mis. syarat pembayaran atau jadwal kirim" className={`${INPUT} resize-none`} />
         </label>
       </section>
 
       <div className="flex gap-3">
-        <button className={BUTTON} disabled={busy}>{busy ? "Menyimpan…" : quote ? "Simpan perubahan" : "Simpan draf"}</button>
+        <button className={BUTTON} disabled={busy}>{busy ? <Busy>Menyimpan…</Busy> : quote ? "Simpan perubahan" : "Simpan draf"}</button>
         <Link href={quote ? `/penawaran/${quote.id}` : "/penawaran"} className={BUTTON_GHOST}>Batal</Link>
       </div>
     </form>
+  );
+}
+
+function EditorSkeleton() {
+  return (
+    <div className="space-y-6" role="status" aria-label="Memuat formulir">
+      <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-5">
+        <Skeleton className="h-3.5 w-20" />
+        <Skeleton className="h-10 w-full max-w-md" />
+      </div>
+      <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5">
+        {[0, 1, 2].map((i) => <Skeleton key={i} className="h-10 w-full" />)}
+      </div>
+    </div>
   );
 }

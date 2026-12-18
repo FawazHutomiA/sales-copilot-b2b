@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { api, ApiError, ROLE_LABEL, type Me } from "@/lib/api";
 import { BUTTON_GHOST, Logo } from "./ui";
+import { ScreenLoader } from "./Loading";
 
 const SessionContext = createContext<Me | null>(null);
 
@@ -42,7 +43,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   if (error) return <p className="p-8 text-sm text-red-600">{error}</p>;
-  if (!me) return <div className="p-8 text-sm text-slate-400">Memuat…</div>;
+  if (!me) return <ScreenLoader />;
 
   const links = NAV.filter((n) => !n.permission || me.permissions.includes(n.permission));
   return (

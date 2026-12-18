@@ -6,6 +6,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useFieldErrors } from "@/components/FormErrors";
 import { Alert, AuthCard, BUTTON, Field } from "@/components/ui";
 import { api, ROLE_LABEL, type Me, type Role } from "@/lib/api";
+import { Busy, Spinner } from "@/components/Loading";
 
 type Invite = { tenant_name: string; role: Role };
 
@@ -52,7 +53,15 @@ export default function InvitePage() {
       </AuthCard>
     );
   }
-  if (!invite) return <AuthCard title="Memeriksa undangan…"><div className="h-24" /></AuthCard>;
+  if (!invite) {
+    return (
+      <AuthCard title="Memeriksa undangan">
+        <div className="flex items-center gap-3 py-6 text-sm text-slate-500" role="status">
+          <Spinner size={22} className="text-brand-600" /> Sebentar, kami cek link undangan Anda…
+        </div>
+      </AuthCard>
+    );
+  }
 
   return (
     <AuthCard
@@ -65,7 +74,7 @@ export default function InvitePage() {
         <Field label="Email" name="email" type="email" autoComplete="email" required error={errors.email} onChange={() => clear("email")} />
         <Field label="Password" name="password" type="password" autoComplete="new-password" required minLength={8} maxLength={72} error={errors.password} onChange={() => clear("password")} />
         <Field label="Konfirmasi password" name="confirm" type="password" autoComplete="new-password" required error={errors.confirm} onChange={() => clear("confirm")} />
-        <button className={`${BUTTON} w-full`} disabled={busy}>{busy ? "Memproses…" : "Buat akun dan bergabung"}</button>
+        <button className={`${BUTTON} w-full`} disabled={busy}>{busy ? <Busy>Memproses…</Busy> : "Buat akun dan bergabung"}</button>
       </form>
     </AuthCard>
   );

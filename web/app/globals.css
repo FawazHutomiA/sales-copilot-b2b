@@ -18,3 +18,55 @@
 body {
   background: #f5f7f6;
 }
+
+/* ---------------------------------------------------------------- animasi (tanpa pustaka) */
+@keyframes pop-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes shimmer {
+  from { background-position: -400px 0; }
+  to { background-position: 400px 0; }
+}
+@keyframes orbit {
+  to { transform: rotate(360deg); }
+}
+@keyframes breathe {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(0.92); opacity: 0.75; }
+}
+.animate-pop-in { animation: pop-in 140ms ease-out; }
+.animate-orbit { animation: orbit 0.9s linear infinite; }
+.animate-breathe { animation: breathe 1.6s ease-in-out infinite; }
+.skeleton {
+  background: linear-gradient(90deg, #eef2f0 0px, #f7f9f8 120px, #eef2f0 240px);
+  background-size: 800px 100%;
+  animation: shimmer 1.3s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-pop-in, .animate-orbit, .animate-breathe, .skeleton { animation: none; }
+}
+
+/* ---------------------------------------------------------------- kontrol bawaan browser */
+/* Panah naik-turun bawaan input angka disembunyikan; diganti tombol sendiri jika perlu. */
+input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+/* Ikon "x" bawaan kolom pencarian. */
+input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; }
+/* Latar biru/kuning saat browser mengisi otomatis. */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--color-ink);
+  box-shadow: 0 0 0 1000px #fff inset;
+  transition: background-color 9999s ease-out;
+}
+/* Ikon mata bawaan Edge pada kolom password (kita punya tombol sendiri). */
+input::-ms-reveal, input::-ms-clear { display: none; }
+/* Scrollbar tipis yang serasi. */
+* { scrollbar-width: thin; scrollbar-color: #cbd5d1 transparent; }
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-thumb { background: #cbd5d1; border-radius: 999px; border: 2px solid transparent; background-clip: content-box; }
+*::-webkit-scrollbar-track { background: transparent; }
+::selection { background: var(--color-brand-100); color: var(--color-brand-800); }

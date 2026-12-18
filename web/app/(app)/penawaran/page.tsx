@@ -6,6 +6,7 @@ import { CheckBadge, StatusBadge } from "@/components/QuoteBits";
 import { useMe } from "@/components/Session";
 import { Alert, BUTTON } from "@/components/ui";
 import { api, formatDate, rupiah, type QuoteSummary } from "@/lib/api";
+import { TableSkeleton } from "@/components/Loading";
 
 export default function QuotesPage() {
   const me = useMe();
@@ -42,7 +43,7 @@ export default function QuotesPage() {
               </tr>
             </thead>
             <tbody>
-              {!quotes && <tr><td colSpan={6} className="px-4 py-6 text-slate-400">Memuat…</td></tr>}
+              {!quotes && <TableSkeleton cols={me.role === "sales" ? 5 : 6} />}
               {quotes?.length === 0 && (
                 <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-500">Belum ada penawaran.</td></tr>
               )}
