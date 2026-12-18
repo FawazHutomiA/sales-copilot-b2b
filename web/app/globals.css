@@ -1,0 +1,20 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* Tinta gelap kehijauan dan hijau zamrud sebagai aksen. */
+  --color-ink: #10231c;
+  --color-brand-50: #ecfdf5;
+  --color-brand-100: #d1fae5;
+  --color-brand-600: #047857;
+  --color-brand-700: #065f46;
+  --color-brand-800: #064e3b;
+}
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  background: #f5f7f6;
+}

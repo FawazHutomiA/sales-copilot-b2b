@@ -1,0 +1,203 @@
+"""API Tom Niaga.
+
+Jalankan: python -m uvicorn main:app --reload --env-file .env --port 8010
+Semua endpoint di bawah /api; frontend meneruskan /api/* ke sini sehingga cookie satu origin.
+"""
+
+import logging
+import os
+from contextlib import asynccontextmanager
+
+from fastapi import Cookie, Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+
+import auth
+from db import as_tenant, connect, database_url
+
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+log = logging.getLogger("niaga")
+SESSION_COOKIE = "niaga_session"
+CLIENT_HEADER = ("x-niaga", "1")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    database_url()  # gagal cepat jika DATABASE_URL kosong
+    yield
+
+
+app = FastAPI(title="Tom Niaga API", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def require_client_header(request: Request, call_next):
+    """Perlindungan CSRF: situs lain tidak bisa menambah header ini tanpa izin CORS."""
+    name, value = CLIENT_HEADER
+    if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get(name) != value:
+        return JSONResponse({"detail": "Permintaan ditolak"}, status_code=403)
+    return await call_next(request)
+
+
+def database():
+    """Satu koneksi per permintaan."""
+    conn = connect()
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+def client_ip(request: Request) -> str:
+    # Di Vercel alamat asli ada di x-forwarded-for (diisi proxy Vercel, bukan pengguna).
+    forwarded = request.headers.get("x-forwarded-for", "") if os.getenv("VERCEL") else ""
+    return forwarded.split(",")[0].strip() or (request.client.host if request.client else "unknown")
+
+
+def set_session_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        SESSION_COOKIE, token, httponly=True, samesite="lax", max_age=auth.SESSION_DAYS * 86400,
+        secure=bool(os.getenv("VERCEL")) or os.getenv("COOKIE_SECURE") == "1",
+    )
+
+
+def current_user(conn=Depends(database), niaga_session: str | None = Cookie(None)) -> dict:
+    user = auth.user_for(conn, niaga_session)
+    if not user:
+        raise HTTPException(401, "Silakan masuk dulu")
+    return user
+
+
+def run(fn, *args, **kwargs):
+    """AuthError menjadi error HTTP dengan pesan yang aman untuk pengguna."""
+    try:
+        return fn(*args, **kwargs)
+    except auth.AuthError as e:
+        raise HTTPException(e.status, e.message) from e
+
+
+def public_user(user: dict) -> dict:
+    return {
+        "id": str(user["id"]),
+        "name": user["name"],
+        "email": user["email"],
+        "role": user["role"],
+        "tenant": {"id": str(user["tenant_id"]), "name": user["tenant_name"], "plan": user["plan"]},
+        "permissions": sorted(auth.PERMISSIONS[user["role"]]),
+    }
+
+
+class Signup(BaseModel):
+    company: str
+    name: str
+    email: str
+    password: str
+
+
+class Login(BaseModel):
+    email: str
+    password: str
+
+
+class InviteRequest(BaseModel):
+    role: str
+
+
+class AcceptInvite(BaseModel):
+    name: str
+    email: str
+    password: str
+
+
+class MemberUpdate(BaseModel):
+    disabled: bool
+
+
+@app.get("/api/health")
+def health():
+    return {"ok": True}
+
+
+def _login_response(conn, response: Response, user_id) -> dict:
+    token = auth.start_session(conn, user_id)
+    set_session_cookie(response, token)
+    return public_user(auth.user_for(conn, token))
+
+
+@app.post("/api/auth/signup")
+def signup(body: Signup, response: Response, conn=Depends(database)):
+    user = run(auth.signup, conn, body.company, body.name, body.email, body.password)
+    log.info("Tenant baru dibuat oleh %s", user["id"])
+    return _login_response(conn, response, user["id"])
+
+
+@app.post("/api/auth/login")
+def login(body: Login, request: Request, response: Response, conn=Depends(database)):
+    user = run(auth.authenticate, conn, body.email, body.password, ip=client_ip(request))
+    return _login_response(conn, response, user["id"])
+
+
+@app.post("/api/auth/logout")
+def logout(response: Response, conn=Depends(database), niaga_session: str | None = Cookie(None)):
+    auth.end_session(conn, niaga_session)
+    response.delete_cookie(SESSION_COOKIE)
+    return {"ok": True}
+
+
+@app.get("/api/me")
+def me(user=Depends(current_user)):
+    return public_user(user)
+
+
+@app.get("/api/team")
+def team(user=Depends(current_user), conn=Depends(database)):
+    members = run(auth.team, conn, user)
+    return {"members": [{**m, "id": str(m["id"])} for m in members]}
+
+
+@app.post("/api/team/invites")
+def invite(body: InviteRequest, user=Depends(current_user), conn=Depends(database)):
+    token = run(auth.create_invite, conn, user, body.role)
+    return {"token": token, "role": body.role, "expires_in_days": auth.INVITE_DAYS}
+
+
+@app.patch("/api/team/{member_id}")
+def update_member(member_id: str, body: MemberUpdate, user=Depends(current_user), conn=Depends(database)):
+    run(auth.set_disabled, conn, user, member_id, body.disabled)
+    return {"ok": True}
+
+
+@app.get("/api/invites/{token}")
+def invite_info(token: str, conn=Depends(database)):
+    return run(auth.invite_info, conn, token)
+
+
+@app.post("/api/invites/{token}/accept")
+def accept_invite(token: str, body: AcceptInvite, response: Response, conn=Depends(database)):
+    user = run(auth.accept_invite, conn, token, body.name, body.email, body.password)
+    return _login_response(conn, response, user["id"])
+
+
+@app.get("/api/overview")
+def overview(user=Depends(current_user), conn=Depends(database)):
+    """Ringkasan isi tenant untuk halaman beranda. Semua hitungan berjalan di bawah RLS."""
+    with as_tenant(conn, user["tenant_id"]):
+        counts = conn.execute(
+            "SELECT (SELECT count(*) FROM products) AS products, "
+            "(SELECT count(*) FROM customers) AS customers, "
+            "(SELECT count(*) FROM regions) AS regions, "
+            "(SELECT count(*) FROM invoices) AS invoices, "
+            "(SELECT count(*) FROM users) AS members"
+        ).fetchone()
+        settings = conn.execute(
+            "SELECT sales_discount_max, manager_discount_max, min_margin_pct, quote_valid_days "
+            "FROM tenant_settings"
+        ).fetchone()
+        tiers = conn.execute(
+            "SELECT name, min_qty, discount_pct FROM price_tiers ORDER BY min_qty"
+        ).fetchall()
+    return {
+        "counts": counts,
+        "settings": {k: float(v) for k, v in settings.items()} if settings else None,
+        "price_tiers": [{**t, "discount_pct": float(t["discount_pct"])} for t in tiers],
+    }

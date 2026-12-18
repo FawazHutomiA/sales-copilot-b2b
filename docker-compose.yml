@@ -1,0 +1,15 @@
+# PostgreSQL lokal untuk pengembangan dan tes: docker compose up -d
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: niaga
+      POSTGRES_PASSWORD: niaga-lokal
+      POSTGRES_DB: niaga_dev
+    ports:
+      - "54329:5432"
+    volumes:
+      - ./scripts/create-test-db.sql:/docker-entrypoint-initdb.d/create-test-db.sql:ro
+      - niaga-db:/var/lib/postgresql/data
+volumes:
+  niaga-db:
