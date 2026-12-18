@@ -1,13 +1,12 @@
 # Tom Niaga
 
-SaaS sales copilot AI untuk distributor B2B (proyek portofolio, seluruh data fiktif). Setiap perusahaan
-(tenant) punya katalog, satuan, tingkat harga, aturan diskon, dan timnya sendiri. Sales menyusun
-penawaran lewat chat, diskon besar disetujui manajer, dan manajer bertanya angka penjualan dalam
-bahasa sehari-hari.
+SaaS sales copilot AI untuk distributor B2B. Setiap perusahaan (tenant) punya katalog, satuan,
+tingkat harga, aturan diskon, dan timnya sendiri. Sales menyusun penawaran lewat chat, diskon besar
+disetujui manajer, dan manajer bertanya angka penjualan dalam bahasa sehari-hari.
 
 **Status: F0 (fondasi).** Sudah ada: tenant, akun dan peran, undangan, isolasi data dengan
-PostgreSQL Row-Level Security, data demo dua tenant, dan view analitik. Agent, penawaran, persetujuan,
-PDF, dan analitik chat menyusul di fase berikutnya.
+PostgreSQL Row-Level Security, dan view analitik. Tidak ada data demo: database hanya berisi
+perusahaan yang mendaftar. Agent, penawaran, persetujuan, PDF, dan analitik chat menyusul.
 
 ## Struktur
 
@@ -17,7 +16,7 @@ PDF, dan analitik chat menyusul di fase berikutnya.
 | `api/migrations/` | Skema SQL berurutan: tabel, RLS, role database, view analitik |
 | `api/db.py` | Koneksi, migrasi, dan `as_tenant()` untuk transaksi atas nama satu tenant |
 | `api/auth.py` | Daftar perusahaan, login, sesi, undangan, tim |
-| `api/seed.py`, `api/seed_data.py` | Data demo PT Nusa Niaga (FMCG) dan CV Bangun Jaya (bahan bangunan) |
+| `api/fixtures.py`, `api/fixture_data.py` | Data uji fiktif dua tenant (FMCG dan bahan bangunan), hanya dipakai tes |
 | `web/` | Frontend Next.js 16 + Tailwind 4 |
 
 Browser hanya bicara ke Next.js; permintaan `/api/*` diteruskan ke FastAPI (`API_URL`), jadi cookie
@@ -33,66 +32,56 @@ sesi tetap satu origin.
 - `app_rw` tidak bisa membaca hash password, sesi, undangan, atau catatan login.
 - Analitik memakai role `app_analytics` yang hanya bisa `SELECT` pada view di skema `analytics`.
   Setiap view menyaring tenant aktif; role ini tidak punya akses ke tabel mana pun.
-- Kode yang berjalan sebagai pemilik tabel (login, sesi, undangan, migrasi, seed) sengaja sedikit dan
-  ada di `auth.py`, `db.py`, dan `seed.py`.
+- Kode yang berjalan sebagai pemilik tabel (login, sesi, undangan, migrasi) sengaja sedikit dan
+  ada di `auth.py` dan `db.py`.
 
-## Menjalankan di lokal
+## Menjalankan
 
-Butuh Python 3.12+, Node 22 + pnpm, dan PostgreSQL 14+.
+Butuh Python 3.12+, Node 22 + pnpm, dan database PostgreSQL di Neon. Tidak ada database lokal.
 
-1. Database lokal dengan Docker (atau PostgreSQL sendiri; buat database `niaga_dev` dan `niaga_test`):
-
-```bash
-docker compose up -d
-```
-
-2. Backend:
+1. Backend:
 
 ```bash
 cd api && python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt && cp -n .env.example .env
 ```
 
-Isi `api/.env` lewat editor. Dengan Docker Compose di atas:
-`DATABASE_URL=postgresql://niaga:niaga-lokal@127.0.0.1:54329/niaga_dev` dan
-`TEST_DATABASE_URL=postgresql://niaga:niaga-lokal@127.0.0.1:54329/niaga_test`. Isi juga
-`DEMO_PASSWORD` dengan password pilihan Anda untuk akun demo.
+Isi `api/.env` lewat editor: `DATABASE_URL` dengan alamat koneksi database **khusus Tom Niaga** di
+Neon. Jangan memakai database aplikasi lain (lihat bagian Tes).
 
-3. Migrasi dan data demo:
+2. Migrasi skema:
 
 ```bash
-cd api && .venv/bin/python seed.py
+cd api && .venv/bin/python db.py
 ```
 
-Akun demo (password = `DEMO_PASSWORD`): `owner@`, `manager@`, dan `sales@` di domain
-`nusa-niaga.test` dan `bangun-jaya.test`. Menjalankan `seed.py` lagi membuat ulang kedua tenant demo;
-tenant hasil pendaftaran tidak tersentuh.
-
-4. Frontend lalu jalankan keduanya (API di port 8010, web di port 3010):
+3. Frontend lalu jalankan keduanya (API di port 8010, web di port 3010):
 
 ```bash
 cd web && pnpm install && pnpm dev
 ```
 
-Buka http://localhost:3010.
+Buka http://localhost:3010 lalu daftarkan perusahaan.
 
 ## Tes
 
-Tes memakai PostgreSQL asli karena RLS tidak ada di SQLite. `TEST_DATABASE_URL` harus database
-khusus tes: isinya dihapus setiap tes berjalan.
+> **Peringatan:** tes memakai `DATABASE_URL` yang sama dengan aplikasi dan **menghapus seluruh isinya**
+> (semua perusahaan, akun, dan data) setiap kali berjalan. Setelah selesai, database dibiarkan kosong
+> dengan skema terbaru. Jangan jalankan tes jika ada data yang ingin disimpan.
+
+Tes memakai PostgreSQL asli karena RLS tidak ada di SQLite. Sebagai pengaman, tes menolak berjalan
+jika database berisi tabel yang bukan milik Tom Niaga, sehingga `.env` yang keliru menunjuk database
+aplikasi lain tidak ikut terhapus.
 
 ```bash
 cd api && .venv/bin/python -m unittest -v
 ```
-
-`.venv/bin/python -m unittest` membaca `TEST_DATABASE_URL` dari terminal, bukan dari `.env`. Contoh:
-`TEST_DATABASE_URL=postgresql://niaga:niaga-lokal@127.0.0.1:54329/niaga_test .venv/bin/python -m unittest`.
 
 | File | Isi |
 |---|---|
 | `test_isolation.py` | Setiap tabel hanya menampilkan tenant sendiri, tanpa tenant hasilnya kosong, tidak bisa menulis ke tenant lain, foreign key lintas tenant ditolak, role aplikasi dan analitik tidak bisa membaca rahasia atau tabel |
 | `test_auth.py` | Daftar, login, batas gagal login, sesi, undangan sekali pakai, tim, nonaktifkan anggota |
 | `test_api.py` | Header CSRF, cookie sesi, alur HTTP, dua tenant tidak saling melihat |
-| `test_seed.py` | Akun demo, 12 bulan data dan target, total faktur cocok, seed ulang hanya mengganti tenant demo |
+| `test_fixtures.py` | Data uji: akun, 12 bulan data dan target, total faktur cocok, pembuatan ulang yang aman |
 
 ## Tahapan
 

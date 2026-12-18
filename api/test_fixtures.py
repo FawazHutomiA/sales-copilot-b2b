@@ -1,11 +1,13 @@
-"""Tes data demo: akun, kelengkapan data, dan seed ulang yang aman."""
+"""Tes data uji: akun, kelengkapan data, dan pembuatan ulang yang aman."""
 
 import unittest
 from datetime import date
 
 import auth
-import seed
-from testlib import fresh_database
+import fixtures
+from testlib import fresh_database, leave_empty
+
+tearDownModule = leave_empty
 
 PASSWORD = "rahasia-uji-123"
 UNTIL = date(2026, 12, 18)
@@ -16,7 +18,7 @@ class SeedTest(unittest.TestCase):
     def setUpClass(cls):
         cls.conn = fresh_database()
         cls.customer = auth.signup(cls.conn, "PT Pelanggan Asli", "Owner", "owner@asli.test", PASSWORD)
-        cls.first = seed.seed_demo(cls.conn, PASSWORD, UNTIL, scale=0.05)
+        cls.first = fixtures.seed_demo(cls.conn, PASSWORD, UNTIL, scale=0.05)
 
     @classmethod
     def tearDownClass(cls):
@@ -61,7 +63,7 @@ class SeedTest(unittest.TestCase):
         self.assertEqual(self.count("SELECT count(*) AS n FROM invoice_lines WHERE line_total < unit_cost * qty"), 0)
 
     def test_reseed_replaces_only_demo_tenants(self):
-        again = seed.seed_demo(self.conn, PASSWORD, UNTIL, scale=0.05)
+        again = fixtures.seed_demo(self.conn, PASSWORD, UNTIL, scale=0.05)
         self.assertEqual(self.count("SELECT count(*) AS n FROM tenants WHERE is_demo"), 2)
         self.assertEqual(self.count("SELECT count(*) AS n FROM tenants WHERE id = %s", self.customer["tenant_id"]), 1)
         self.assertEqual([t["invoices"] for t in again], [t["invoices"] for t in self.first])  # deterministik

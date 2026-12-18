@@ -1,12 +1,12 @@
 """Tes HTTP: header CSRF, cookie sesi, dan alur daftar, undang, terima, tim."""
 
-import os
 import unittest
-from unittest import mock
 
 from fastapi.testclient import TestClient
 
-from testlib import TEST_URL, fresh_database
+from testlib import fresh_database, leave_empty
+
+tearDownModule = leave_empty
 
 PASSWORD = "rahasia-uji-123"
 HEADERS = {"x-niaga": "1"}
@@ -15,9 +15,6 @@ HEADERS = {"x-niaga": "1"}
 class ApiTest(unittest.TestCase):
     def setUp(self):
         fresh_database().close()
-        patcher = mock.patch.dict(os.environ, {"DATABASE_URL": TEST_URL})
-        patcher.start()
-        self.addCleanup(patcher.stop)
         import main
 
         self.client = TestClient(main.app)

@@ -10,9 +10,11 @@ from datetime import date
 import psycopg
 
 import auth
-import seed
+import fixtures
 from db import as_tenant
-from testlib import fresh_database
+from testlib import fresh_database, leave_empty
+
+tearDownModule = leave_empty
 
 PASSWORD = "rahasia-uji-123"
 TENANT_TABLES = [
@@ -26,7 +28,7 @@ class IsolationTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.conn = fresh_database()
-        demo = seed.seed_demo(cls.conn, PASSWORD, date(2026, 12, 18), scale=0.05)
+        demo = fixtures.seed_demo(cls.conn, PASSWORD, date(2026, 12, 18), scale=0.05)
         cls.a, cls.b = demo[0]["tenant_id"], demo[1]["tenant_id"]
         cls.c = auth.signup(cls.conn, "PT Kosong", "Owner Kosong", "owner@kosong.test", PASSWORD)["tenant_id"]
 

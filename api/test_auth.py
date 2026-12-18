@@ -4,7 +4,9 @@ import unittest
 from datetime import datetime, timedelta, timezone
 
 import auth
-from testlib import fresh_database
+from testlib import fresh_database, leave_empty
+
+tearDownModule = leave_empty
 
 PASSWORD = "rahasia-uji-123"
 

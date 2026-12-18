@@ -1,27 +1,74 @@
-"""Bantuan tes: database PostgreSQL khusus tes yang dikosongkan ulang.
+"""Bantuan tes: memakai database utama (DATABASE_URL) dan mengosongkannya.
 
-Tes butuh PostgreSQL asli karena Row-Level Security tidak ada di SQLite. Isi TEST_DATABASE_URL
-dengan database KHUSUS TES (isinya dihapus setiap tes berjalan), jangan database dev atau produksi.
+PERINGATAN: setiap tes menghapus SEMUA data di DATABASE_URL (tenant, akun, produk, faktur), lalu
+membangun ulang skema dari nol. Setelah tiap modul tes selesai, database dikosongkan lagi sehingga
+akun uji dengan password yang tertulis di kode tidak tertinggal.
+
+Pengaman: tes menolak berjalan jika database berisi tabel yang bukan milik Tom Niaga, supaya
+database aplikasi lain tidak ikut terhapus karena salah isi .env.
 """
 
-import os
+import re
 import unittest
+from pathlib import Path
 
-from db import connect, migrate
+from dotenv import load_dotenv
 
-TEST_URL = os.getenv("TEST_DATABASE_URL", "")
+from db import connect, database_url, migrate
+
+load_dotenv(Path(__file__).with_name(".env"))
+
+MIGRATIONS = Path(__file__).with_name("migrations")
 
 
-def fresh_database():
-    """Kosongkan database tes, jalankan migrasi, dan kembalikan koneksi baru."""
-    if not TEST_URL:
-        raise unittest.SkipTest("TEST_DATABASE_URL belum diisi (lihat README, bagian Tes)")
-    if TEST_URL == os.getenv("DATABASE_URL"):
-        raise RuntimeError("TEST_DATABASE_URL tidak boleh sama dengan DATABASE_URL")
-    conn = connect(TEST_URL)
+def _own_tables() -> set[str]:
+    names = {"schema_migrations"}
+    for sql in MIGRATIONS.glob("*.sql"):
+        names |= set(re.findall(r"CREATE TABLE (?:IF NOT EXISTS )?(\w+)", sql.read_text(), re.I))
+    return names
+
+
+def check_not_foreign(conn) -> None:
+    """Gagal jika database berisi tabel di luar skema Tom Niaga."""
+    rows = conn.execute(
+        "SELECT table_schema, table_name FROM information_schema.tables "
+        "WHERE table_schema NOT IN ('pg_catalog', 'information_schema', 'analytics') "
+        "AND table_schema NOT LIKE 'pg\\_%'"
+    ).fetchall()
+    own = _own_tables()
+    foreign = sorted(
+        f"{r['table_schema']}.{r['table_name']}" for r in rows
+        if r["table_schema"] != "public" or r["table_name"] not in own
+    )
+    if foreign:
+        raise RuntimeError(
+            "Tes dibatalkan: DATABASE_URL berisi tabel yang bukan milik Tom Niaga "
+            f"({', '.join(foreign[:5])}{'…' if len(foreign) > 5 else ''}). "
+            "Pastikan .env menunjuk database Tom Niaga, bukan database aplikasi lain."
+        )
+
+
+def _wipe(conn) -> None:
+    check_not_foreign(conn)
     conn.execute(
         "DROP SCHEMA IF EXISTS analytics CASCADE; DROP SCHEMA IF EXISTS public CASCADE; "
         "CREATE SCHEMA public;"
     )
     migrate(conn)
+
+
+def fresh_database():
+    """Kosongkan database utama, jalankan migrasi, dan kembalikan koneksi baru."""
+    try:
+        database_url()
+    except RuntimeError as error:
+        raise unittest.SkipTest(str(error)) from error
+    conn = connect()
+    _wipe(conn)
     return conn
+
+
+def leave_empty() -> None:
+    """Dipakai sebagai tearDownModule: kosongkan lagi database setelah modul tes selesai."""
+    with connect() as conn:
+        _wipe(conn)

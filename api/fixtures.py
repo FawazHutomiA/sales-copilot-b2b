@@ -1,24 +1,21 @@
-"""Isi dua tenant demo dengan data fiktif 12 bulan.
+"""Data uji: dua tenant fiktif dengan riwayat penjualan 12 bulan. HANYA untuk tes.
 
-    DEMO_PASSWORD=... python seed.py            # buat ulang tenant demo (data demo lama dihapus)
-    DEMO_PASSWORD=... python seed.py --small    # versi kecil untuk tes
+Tidak ada perintah untuk menjalankannya ke database; tes memanggil seed_demo() lalu database
+dikosongkan lagi setelah tes selesai (lihat testlib.py).
 
 Data dibangkitkan dengan seed acak tetap, jadi hasilnya sama untuk tanggal akhir yang sama.
 Hanya tenant bertanda is_demo yang dihapus; tenant hasil pendaftaran tidak tersentuh.
-Akun demo (owner, manager, dan sales pertama di tiap tenant) memakai DEMO_PASSWORD; akun sales lain
+Akun uji (owner, manager, dan sales pertama di tiap tenant) memakai password dari tes; akun sales lain
 diberi password acak sehingga tidak bisa dipakai masuk.
 """
 
-import argparse
 import calendar
-import os
 import random
 import secrets
 from datetime import date, timedelta
 
 import auth
-from db import connect, migrate
-from seed_data import NAME_SUFFIX, NAME_WORDS, TENANTS
+from fixture_data import NAME_SUFFIX, NAME_WORDS, TENANTS
 
 SEED = 20261218
 
@@ -199,24 +196,3 @@ def seed_demo(conn, password: str, until: date | None = None, *, scale: float = 
     with conn.transaction():
         conn.execute("DELETE FROM tenants WHERE is_demo")
         return [seed_tenant(conn, spec, password, until, scale=scale) for spec in TENANTS]
-
-
-def main() -> None:
-    from dotenv import load_dotenv
-
-    load_dotenv()
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--small", action="store_true", help="data kecil (5%%) untuk tes cepat")
-    parser.add_argument("--until", type=date.fromisoformat, help="tanggal akhir data (YYYY-MM-DD)")
-    args = parser.parse_args()
-    password = os.getenv("DEMO_PASSWORD", "")
-    if not password:
-        raise SystemExit("Isi DEMO_PASSWORD (password akun demo) di .env atau terminal.")
-    with connect() as conn:
-        migrate(conn)
-        for t in seed_demo(conn, password, args.until, scale=0.05 if args.small else 1.0):
-            print(f"{t['company']}: {t['invoices']} faktur, {t['lines']} baris. Akun: {', '.join(t['login'])}")
-
-
-if __name__ == "__main__":
-    main()
