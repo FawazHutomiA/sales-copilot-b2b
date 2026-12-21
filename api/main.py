@@ -21,6 +21,7 @@ import pdf
 import quotes
 import sales_data
 import settings
+import usage
 import workflow
 from db import as_tenant, connect, database_url
 
@@ -179,6 +180,10 @@ class GlossaryEntry(BaseModel):
 
 class TemplateChoice(BaseModel):
     template: str
+
+
+class PlanChoice(BaseModel):
+    plan: str
 
 
 class ConfirmProposal(BaseModel):
@@ -341,6 +346,24 @@ def delete_term(term_id: int, user=Depends(current_user), conn=Depends(database)
 def close_onboarding(user=Depends(current_user), conn=Depends(database)):
     settings.close_onboarding(conn, user)
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- paket dan pemakaian LLM
+
+@app.get("/api/quota")
+def get_quota(user=Depends(current_user), conn=Depends(database)):
+    return usage.quota(conn, user)
+
+
+@app.get("/api/usage")
+def get_usage(user=Depends(current_user), conn=Depends(database)):
+    return usage.report(conn, user)
+
+
+@app.put("/api/plan")
+def change_plan(body: PlanChoice, user=Depends(current_user), conn=Depends(database)):
+    """Simulasi langganan: tidak ada pembayaran."""
+    return usage.change_plan(conn, user, body.plan)
 
 
 # ---------------------------------------------------------------- katalog

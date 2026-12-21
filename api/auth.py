@@ -15,6 +15,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from db import as_tenant
+from plans import active_members, lock_plan
 
 ROLES = ("owner", "manager", "sales")
 PERMISSIONS = {
@@ -229,6 +230,18 @@ def end_session(conn, token: str | None) -> None:
         conn.execute("DELETE FROM sessions WHERE token_hash = %s", (_token_hash(token),))
 
 
+def _seat_available(conn, tenant_id) -> bool:
+    """Masih ada tempat untuk satu anggota aktif lagi? Mengunci tenant sampai transaksi selesai."""
+    plan = lock_plan(conn, tenant_id)  # kunci dulu, baru hitung
+    return active_members(conn, tenant_id) < plan.members
+
+
+def _team_full(conn, tenant_id) -> AuthError:
+    plan = lock_plan(conn, tenant_id)
+    return AuthError(409, f"Paket {plan.name} maksimal {plan.members} anggota aktif. "
+                          "Naikkan paket atau nonaktifkan anggota lain dulu.")
+
+
 def create_invite(conn, actor: dict, role: str, now: datetime | None = None) -> str:
     """Link undangan sekali pakai. Hanya owner; peran owner tidak bisa diundang."""
     if not allowed(actor, "manage_team"):
@@ -238,6 +251,8 @@ def create_invite(conn, actor: dict, role: str, now: datetime | None = None) -> 
     now = _now(now)
     token = secrets.token_urlsafe(32)
     with conn.transaction():
+        if not _seat_available(conn, actor["tenant_id"]):
+            raise _team_full(conn, actor["tenant_id"])
         conn.execute(
             "INSERT INTO invites (token_hash, tenant_id, role, created_by, expires_at) "
             "VALUES (%s, %s, %s, %s, %s)",
@@ -276,6 +291,8 @@ def accept_invite(
         invite = _open_invite(conn, token, now)
         if not invite:
             raise AuthError(404, "Undangan tidak berlaku atau sudah dipakai")
+        if not _seat_available(conn, invite["tenant_id"]):
+            raise AuthError(409, "Tim perusahaan ini sudah penuh. Hubungi owner yang mengundang Anda.")
         user = _insert_user(conn, invite["tenant_id"], email, name, password, invite["role"])
         used = conn.execute(
             "UPDATE invites SET used_at = %s, used_by = %s WHERE token_hash = %s AND used_at IS NULL",
@@ -311,6 +328,10 @@ def set_disabled(conn, actor: dict, user_id: str, disabled: bool) -> None:
     if user_id == str(actor["id"]):
         raise AuthError(400, "Tidak bisa menonaktifkan akun sendiri")
     with as_tenant(conn, actor["tenant_id"]):
+        if not disabled:
+            current = conn.execute("SELECT disabled FROM users WHERE id = %s", (user_id,)).fetchone()
+            if current and current["disabled"] and not _seat_available(conn, actor["tenant_id"]):
+                raise _team_full(conn, actor["tenant_id"])
         changed = conn.execute(
             "UPDATE users SET disabled = %s WHERE id = %s AND role <> 'owner'", (disabled, user_id)
         )

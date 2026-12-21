@@ -84,10 +84,13 @@ def session_user(conn, user_id) -> dict:
     return auth.user_for(conn, auth.start_session(conn, user_id))
 
 
-def new_company(conn, company: str, email: str) -> dict:
+def new_company(conn, company: str, email: str, plan: str = "pro") -> dict:
+    """Perusahaan uji. Paket Pro secara bawaan supaya batas anggota Free tidak mengganggu tes lain."""
     import auth
 
-    return session_user(conn, auth.signup(conn, company, f"Owner {company}", email, TEST_PASSWORD)["id"])
+    owner = auth.signup(conn, company, f"Owner {company}", email, TEST_PASSWORD)
+    conn.execute("UPDATE tenants SET plan = %s WHERE id = %s", (plan, owner["tenant_id"]))
+    return session_user(conn, owner["id"])
 
 
 def add_member(conn, owner: dict, role: str, email: str, name: str | None = None) -> dict:

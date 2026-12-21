@@ -249,3 +249,23 @@ export type Dashboard = {
   sales?: { name: string; actual: number; target: number | null }[];
   top_products?: { name: string; category: string; qty: number; unit: string; revenue: number }[];
 };
+
+/** Sisa jatah pesan agent bulan ini. */
+export type Quota = { used: number; limit: number; resets_on: string };
+
+export type UsageRow = { messages: number; input_tokens: number; output_tokens: number; cost_usd: number };
+
+/** Paket dan pemakaian LLM (khusus owner). */
+export type Usage = {
+  plan: Me["tenant"]["plan"];
+  plans: { key: Me["tenant"]["plan"]; name: string; messages: number; members: number }[];
+  month: string;
+  resets_on: string;
+  messages: { used: number; limit: number };
+  members: { used: number; limit: number };
+  totals: { calls: number; failed_calls: number; input_tokens: number; output_tokens: number; cost_usd: number; avg_latency_ms: number };
+  features: (UsageRow & { key: "quote_agent" | "analytics" })[];
+  users: (UsageRow & { name: string; role: Role })[];
+  daily: { date: string; messages: number }[];
+  months: (UsageRow & { key: string })[];
+};

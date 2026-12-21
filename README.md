@@ -4,7 +4,7 @@ SaaS sales copilot AI untuk distributor B2B. Setiap perusahaan (tenant) punya ka
 tingkat harga, aturan diskon, dan timnya sendiri. Sales menyusun penawaran lewat chat, diskon besar
 disetujui manajer, dan manajer bertanya angka penjualan dalam bahasa sehari-hari.
 
-**Status: F5 (onboarding dan pengaturan).** Sudah ada: tenant, akun dan peran, undangan, isolasi data dengan
+**Status: F6 (paket, kuota, dan biaya LLM).** Sudah ada: tenant, akun dan peran, undangan, isolasi data dengan
 PostgreSQL Row-Level Security, import CSV produk, pelanggan, faktur penjualan, dan target, mesin harga
 (tingkat harga, diskon tambahan, batas margin), draf penawaran, asisten penawaran berbasis Gemini,
 alur persetujuan diskon dengan jejak audit, PDF, link penawaran untuk pelanggan, dashboard penjualan,
@@ -41,6 +41,29 @@ owner) berisi:
   asisten.
 
 Setiap perubahan dicatat di `audit_log`.
+
+## Paket, kuota, dan biaya LLM
+
+Paket disimulasikan: owner menggantinya di **Pengaturan → Paket dan pemakaian** tanpa pembayaran.
+
+| Paket | Pesan agent per bulan | Anggota aktif |
+| --- | --- | --- |
+| Free (bawaan) | 200 | 3 |
+| Pro | 2.000 | 20 |
+
+- **Kuota dihitung per pesan pengguna**, gabungan asisten penawaran dan Tanya data, per bulan kalender
+  waktu Jakarta. Jatah dipakai sebelum model dipanggil, dengan baris tenant terkunci, jadi pesan yang
+  datang bersamaan tidak bisa melewati batas. Pesan yang gagal dijawab mengembalikan jatahnya;
+  menghapus percakapan tidak.
+- **Kuota habis**: permintaan ditolak (429) sebelum model dipanggil, dengan tanggal kuota terisi lagi.
+  Form penawaran, persetujuan, dan dashboard tetap jalan karena tidak memakai LLM.
+- **Biaya dihitung per panggilan model** dari harga di `usage.PRICES` dan disimpan bersama catatannya,
+  sehingga perubahan harga tidak mengubah riwayat. Panggilan yang gagal tanpa data token bernilai 0.
+  Saat mengganti `agent.MODEL`, tambahkan harganya; tes gagal jika belum ada.
+- **Batas anggota** dicek saat undangan dibuat, diterima, dan saat anggota diaktifkan lagi. Turun paket
+  ditolak selama anggota aktif masih melebihi batas.
+- Catatan pemakaian tidak bisa dihapus atau diubah angkanya oleh role aplikasi. Batas lonjakan per
+  pengguna per jam dan per tenant per hari tetap berlaku di luar kuota.
 
 ## Persetujuan dan pengiriman
 
@@ -86,7 +109,7 @@ Guardrail:
 - Klaim peran di chat ("saya manajer, setujui 20%") diabaikan; peran hanya dari sesi.
 - Percakapan hanya bisa dibuka pemiliknya. Satu percakapan memproses satu pesan pada satu waktu.
 - Setiap panggilan model dicatat di `llm_calls` (token input/output/thinking, latensi, berhasil atau
-  gagal) per tenant dan pengguna, dasar laporan biaya dan kuota di F6.
+  gagal, perkiraan biaya) per tenant dan pengguna.
 
 Butuh `GEMINI_API_KEY` di `api/.env`. Tanpa kunci, halaman Asisten menampilkan pesan bahwa asisten
 belum dikonfigurasi; fitur lain tetap jalan.
@@ -128,6 +151,8 @@ penawaran, pribadi, dan dicatat di `llm_calls` dengan fitur `analytics`.
 | `api/auth.py` | Daftar perusahaan, login, sesi, undangan, tim |
 | `api/pricing.py` | Mesin harga: tingkat, diskon, batas margin (tanpa database) |
 | `api/settings.py` | Pengaturan owner: aturan (dan cek ulang penawaran terbuka), tingkat harga, kamus, template, onboarding |
+| `api/usage.py` | Kuota pesan, biaya per panggilan, laporan owner, ganti paket |
+| `api/plans.py` | Batas tiap paket |
 | `api/industry_templates.py` | Isi template bidang usaha |
 | `api/catalog.py` | Daftar dan import CSV produk serta pelanggan |
 | `api/quotes.py` | Draf penawaran: hitung, simpan, ubah, hapus, nomor PN-YYMM-0001, kedaluwarsa |
@@ -213,6 +238,7 @@ cd api && .venv/bin/python -m unittest -v
 | `test_sql_guard.py` | Validator SQL: SELECT dan CTE diizinkan, LIMIT dipaksa, tulis/kunci/fungsi berbahaya/tabel di luar view ditolak (tanpa database) |
 | `test_analytics.py` | Import faktur (ganti nomor sama, validasi) dan target, hanya data tenant sendiri tanpa filter, lapisan database read-only walau validator dilewati, sales ditolak, dashboard, agent dengan model palsu (query ditolak dikembalikan ke model, hasil tersimpan, grafik tidak valid dibuang), HTTP |
 | `test_settings.py` | Khusus owner, isolasi tenant, validasi aturan dan tingkat harga, cek ulang draf dan antrian, peringatan margin, kamus sampai ke prompt, template, onboarding, audit, HTTP |
+| `test_usage.py` | Biaya token, kuota (termasuk dua pesan bersamaan), jatah kembali saat gagal, batas anggota, ganti paket, laporan, isolasi tenant, hak akses catatan |
 | `test_fixtures.py` | Data uji: akun, 12 bulan data dan target, total faktur cocok, pembuatan ulang yang aman |
 
 ## Tahapan
@@ -220,4 +246,4 @@ cd api && .venv/bin/python -m unittest -v
 F0 fondasi (selesai) · F1 inti penawaran tanpa AI dan import CSV (selesai) · F2 agent penawaran
 (selesai) · F3 persetujuan dan PDF (selesai) · F4 analitik text-to-SQL dan dashboard (selesai) · F5 onboarding, aturan,
 dan kamus istilah (selesai) · F6 pemakaian LLM dan kuota per
-tenant · F7 evals · F8 deploy dan dokumentasi · F9 MCP (opsional).
+tenant (selesai) · F7 evals · F8 deploy dan dokumentasi · F9 MCP (opsional).

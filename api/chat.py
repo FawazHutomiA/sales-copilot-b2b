@@ -9,6 +9,7 @@ from datetime import date
 
 import analytics
 import quotes
+import usage
 from agent import FALLBACK, MODEL, reply, system_prompt, tenant_context
 from agent_tools import QuoteTools
 from auth import AppError, allowed
@@ -18,7 +19,7 @@ from psycopg.types.json import Jsonb
 MAX_MESSAGE = 1000
 MAX_TURNS_KEPT = 8
 MAX_THREADS_LISTED = 30
-MAX_CALLS_PER_USER_HOUR = 150   # pelindung sederhana; kuota per paket menyusul di F6
+MAX_CALLS_PER_USER_HOUR = 150  # panggilan model; pelindung dari lonjakan, di luar kuota paket
 MAX_CALLS_PER_TENANT_DAY = 1500
 BUSY_SECONDS = 120
 log = logging.getLogger("tom-niaga")
@@ -103,7 +104,7 @@ def _check_limits(conn, user: dict) -> None:
     if mine >= MAX_CALLS_PER_USER_HOUR:
         raise AppError(429, "Terlalu banyak permintaan ke asisten. Coba lagi sebentar lagi.")
     if tenant >= MAX_CALLS_PER_TENANT_DAY:
-        raise AppError(429, "Kuota asisten perusahaan hari ini sudah habis. Coba lagi besok.")
+        raise AppError(429, "Batas pemakaian harian asisten perusahaan sudah tercapai. Coba lagi besok.")
 
 
 def _claim(conn, user: dict, thread_id: int | None, message: str, kind: str = "quote") -> int:
@@ -145,17 +146,11 @@ def _with_events(messages: list, message: str) -> str:
     return "[Catatan sistem, bukan dari pengguna: " + " ".join(events) + "]\n" + message
 
 
-def _record_calls(conn, user: dict, calls: list, feature: str = "quote_agent") -> None:
-    if not calls:
-        return
+def _begin(conn, user: dict, thread_id, message: str, kind: str = "quote") -> tuple[int, int]:
+    """Kunci percakapan dan pakai satu jatah pesan sekaligus; jika salah satu gagal, keduanya batal."""
     with as_tenant(conn, user["tenant_id"]):
-        for c in calls:
-            conn.execute(
-                "INSERT INTO llm_calls (tenant_id, user_id, feature, model, input_tokens, output_tokens, "
-                "thought_tokens, latency_ms, ok) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                (user["tenant_id"], user["id"], feature, MODEL, c.get("input_tokens", 0), c.get("output_tokens", 0),
-                 c.get("thought_tokens", 0), c["latency_ms"], c["ok"]),
-            )
+        thread_id = _claim(conn, user, thread_id, message, kind)
+        return thread_id, usage.reserve(conn, user, FEATURE[kind])
 
 
 def send(conn, client, user: dict, thread_id, message: str, today: date | None = None) -> dict:
@@ -165,7 +160,7 @@ def send(conn, client, user: dict, thread_id, message: str, today: date | None =
     if not message or len(message) > MAX_MESSAGE:
         raise AppError(400, f"Pesan harus 1 sampai {MAX_MESSAGE} karakter")
     _check_limits(conn, user)
-    thread_id = _claim(conn, user, None if thread_id is None else thread_id, message)
+    thread_id, message_id = _begin(conn, user, thread_id, message)
 
     with as_tenant(conn, user["tenant_id"]):
         thread = _thread(conn, user, thread_id)
@@ -178,7 +173,7 @@ def send(conn, client, user: dict, thread_id, message: str, today: date | None =
     except Exception as e:  # detail hanya di log
         log.exception("Agent penawaran gagal setelah %d tool: %s", len(trace), type(e).__name__)
         text, failed = FALLBACK, True
-    _record_calls(conn, user, calls)
+    usage.finish(conn, user, message_id, FEATURE["quote"], MODEL, calls, ok=not failed and text != FALLBACK)
 
     messages = list(thread["messages"]) + [{"role": "user", "text": message}]
     answer: dict = {"role": "assistant", "text": text}
@@ -241,7 +236,7 @@ def ask(conn, client, user: dict, thread_id, message: str, today: date | None = 
     if not message or len(message) > MAX_MESSAGE:
         raise AppError(400, f"Pesan harus 1 sampai {MAX_MESSAGE} karakter")
     _check_limits(conn, user)
-    thread_id = _claim(conn, user, thread_id, message, "analytics")
+    thread_id, message_id = _begin(conn, user, thread_id, message, "analytics")
     with as_tenant(conn, user["tenant_id"]):
         thread = _thread(conn, user, thread_id, "analytics")
         company = conn.execute("SELECT name FROM tenants").fetchone()["name"]
@@ -253,7 +248,7 @@ def ask(conn, client, user: dict, thread_id, message: str, today: date | None = 
     except Exception as e:
         log.exception("Agent analitik gagal setelah %d tool: %s", len(trace), type(e).__name__)
         text, failed = ANALYTICS_FALLBACK, True
-    _record_calls(conn, user, calls, "analytics")
+    usage.finish(conn, user, message_id, FEATURE["analytics"], MODEL, calls, ok=not failed and text != FALLBACK)
 
     answer: dict = {"role": "assistant", "text": text}
     if tools.results and not failed:

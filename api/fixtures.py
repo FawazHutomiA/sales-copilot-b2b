@@ -70,6 +70,7 @@ def seed_tenant(conn, spec: dict, password: str, until: date, *, scale: float = 
     """Buat satu tenant demo lengkap. Dipanggil di dalam transaksi."""
     rng = random.Random(f"{SEED}-{spec['industry']}")
     tenant_id = auth.create_tenant(conn, spec["company"], spec["industry"], demo=True)
+    conn.execute("UPDATE tenants SET plan = 'pro' WHERE id = %s", (tenant_id,))  # timnya lebih dari batas Free
     q = conn.execute
 
     region_ids = {}

@@ -6,6 +6,7 @@ import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent, typ
 import { ProposalCard, RichText, Thinking } from "@/components/ChatBits";
 import { Tooltip } from "@/components/Controls";
 import { Skeleton, Spinner } from "@/components/Loading";
+import { QuotaNote } from "@/components/Quota";
 import { useMe } from "@/components/Session";
 import { Alert } from "@/components/ui";
 import { api, ApiError, type ChatMessage, type ChatThread, type ChatThreadSummary } from "@/lib/api";
@@ -242,7 +243,10 @@ function Assistant() {
               )}
             </button>
           </div>
-          <p className="mt-1.5 px-2 text-[11px] text-slate-400">Enter untuk kirim, Shift+Enter untuk baris baru. Harga dihitung server, bukan oleh AI.</p>
+          <div className="mt-1.5 flex flex-wrap justify-between gap-x-4 px-2 text-[11px] text-slate-500">
+            <span>Enter untuk kirim, Shift+Enter untuk baris baru. Harga dihitung server, bukan oleh AI.</span>
+            <QuotaNote refresh={`${thread?.id}-${thread?.messages.length}-${error}`} />
+          </div>
         </form>
       </section>
     </div>

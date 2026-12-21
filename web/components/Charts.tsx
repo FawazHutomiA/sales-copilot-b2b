@@ -45,11 +45,11 @@ export function isMoneyColumn(column: string, values: unknown[], sql: string): b
 }
 
 /** Batas sumbu yang bulat: 0 sampai angka 1/2/2,5/5 × 10^n di atas nilai terbesar. */
-function niceTicks(max: number, count = 4): number[] {
+function niceTicks(max: number, whole = false, count = 4): number[] {
   if (max <= 0) return [0];
-  const raw = max / count;
+  const raw = whole ? Math.max(max / count, 1) : max / count;
   const power = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * power).find((s) => s >= raw) ?? raw;
+  const step = (whole ? [1, 2, 5, 10] : [1, 2, 2.5, 5, 10]).map((m) => m * power).find((s) => s >= raw) ?? raw;
   const top = Math.ceil(max / step) * step;
   return Array.from({ length: Math.round(top / step) + 1 }, (_, i) => i * step);
 }
@@ -68,11 +68,13 @@ function Tip({ x, y, children, width }: { x: number; y: number; children: ReactN
 
 export type Point = { label: string; value: number };
 
-export function LineChart({ points, format = rupiahShort, height = 220, label }: {
+export function LineChart({ points, format = rupiahShort, height = 220, label, whole }: {
   points: Point[];
   format?: (v: number) => string;
   height?: number;
   label: string;
+  /** Nilai berupa hitungan: sumbu hanya memakai bilangan bulat. */
+  whole?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const gradient = useId();
@@ -88,7 +90,7 @@ export function LineChart({ points, format = rupiahShort, height = 220, label }:
   }, []);
 
   const pad = { top: 16, right: 16, bottom: 28, left: 56 };
-  const ticks = niceTicks(Math.max(...points.map((p) => p.value), 0));
+  const ticks = niceTicks(Math.max(...points.map((p) => p.value), 0), whole);
   const top = ticks[ticks.length - 1] || 1;
   const innerW = Math.max(width - pad.left - pad.right, 10);
   const innerH = height - pad.top - pad.bottom;
