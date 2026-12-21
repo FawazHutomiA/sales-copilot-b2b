@@ -162,12 +162,14 @@ def seed_tenant(conn, spec: dict, password: str, until: date, *, scale: float = 
             actual[key] = actual.get(key, 0) + total
 
     with conn.cursor() as cur:
-        ids = []
-        for row in invoice_rows:
-            cur.execute(
-                "INSERT INTO invoices (tenant_id, number, customer_id, sales_id, invoice_date, total) "
-                "VALUES (%s, %s, %s, %s, %s, %s) RETURNING id", (tenant_id, *row),
-            )
+        # executemany mengirim lewat pipeline: satu perjalanan ke database, bukan satu per faktur.
+        cur.executemany(
+            "INSERT INTO invoices (tenant_id, number, customer_id, sales_id, invoice_date, total) "
+            "VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
+            [(tenant_id, *row) for row in invoice_rows], returning=True,
+        )
+        ids = [cur.fetchone()["id"]]
+        while cur.nextset():
             ids.append(cur.fetchone()["id"])
         with cur.copy(
             "COPY invoice_lines (tenant_id, invoice_id, product_id, qty, unit_price, unit_cost, "

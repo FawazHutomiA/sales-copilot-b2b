@@ -34,7 +34,8 @@ ALLOWED_FUNCTIONS = {
     "Extract", "TimestampTrunc", "DateTrunc", "TimeToStr", "CurrentDate", "CurrentTimestamp",
     "DateAdd", "DateSub", "DateDiff", "Interval", "ToChar", "MakeInterval", "Age",
     "Rank", "DenseRank", "RowNumber", "Lag", "Lead", "FirstValue", "LastValue", "Ntile", "PercentRank",
-    "CumeDist", "Exists",
+    "CumeDist", "Exists", "StrToDate", "DateFromParts", "LogicalOr", "LogicalAnd", "Array",
+    "RegexpLike", "RegexpILike",
 }
 # Fungsi yang diurai sebagai Anonymous (tanpa kelas khusus) tetapi aman.
 ALLOWED_ANONYMOUS = {"date_part", "to_char", "age", "make_date", "split_part", "btrim", "position",
@@ -85,7 +86,7 @@ def check(sql: str) -> str:
                 continue
             if name not in VIEWS:
                 raise SqlRejected(f"Tabel {name} tidak ada. View yang tersedia: {', '.join(sorted(VIEWS))}.")
-        elif isinstance(node, exp.Func):
+        elif isinstance(node, exp.Func) and not isinstance(node, exp.Connector):  # AND/OR juga kelas Func di sqlglot
             name = _function_name(node)
             allowed = name in ALLOWED_ANONYMOUS if isinstance(node, exp.Anonymous) else name in ALLOWED_FUNCTIONS
             if not allowed:

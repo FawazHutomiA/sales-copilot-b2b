@@ -12,3 +12,6 @@ next-env.d.ts
 *.tsbuildinfo
 # Proyek ini memakai pnpm (pnpm-lock.yaml)
 package-lock.json
+
+# Hasil lengkap evals; angka dasarnya ada di evals/baseline.json
+evals/results/

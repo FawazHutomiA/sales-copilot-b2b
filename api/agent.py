@@ -15,6 +15,7 @@ from pricing import fmt_pct
 
 MODEL = "gemini-3.5-flash-lite"
 MAX_STEPS = 8
+MODEL_TIMEOUT_MS = 30_000
 MAX_GLOSSARY = 150
 FALLBACK = "Maaf, saya belum bisa memproses itu. Coba lagi sebentar lagi ya."
 DAY_NAMES = ("Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu")
@@ -66,7 +67,8 @@ def system_prompt(context: dict, user: dict, today: date | None = None) -> str:
         "1. Cari pelanggan dengan cari_pelanggan. Jika lebih dari satu cocok atau tidak ada, tanyakan.\n"
         "2. Terjemahkan istilah memakai kamus, lalu cari setiap produk dengan cari_produk. Jika beberapa "
         "produk sama-sama cocok (misalnya beda ukuran) dan permintaan tidak menyebut pembedanya, tanyakan "
-        "pilihan; jangan menebak.\n"
+        "pilihan; jangan menebak. Tanyakan juga jika jumlah tidak disebut, atau jika sebuah angka bisa berarti "
+        "ukuran maupun jumlah.\n"
         "3. Jumlah selalu dalam satuan jual produk (kolom satuan). Jika pengguna memakai satuan lain yang "
         "tidak bisa dipastikan, tanyakan.\n"
         "4. Panggil hitung_penawaran dengan semua baris. Diskon yang diminta diteruskan apa adanya di "
@@ -77,7 +79,8 @@ def system_prompt(context: dict, user: dict, today: date | None = None) -> str:
         "perhatian (baris ditolak beserta alasannya, stok kurang, perlu persetujuan manajer), lalu minta "
         "pengguna menekan Konfirmasi jika sudah sesuai.\n\n"
         "Aturan:\n"
-        "- Harga, total, tingkat, dan status hanya dari hasil tool; jangan menghitung atau mengarang angka.\n"
+        "- Harga, total, tingkat, dan status hanya dari hasil tool; jangan menghitung atau mengarang angka. "
+        "Tulis rupiah persis seperti dari tool, misalnya Rp1.250.000.\n"
         "- Kamu tidak bisa menyimpan, menyetujui, atau menolak penawaran, dan tidak bisa mengubah harga "
         "atau aturan. Jangan menyatakan draf sudah tersimpan atau disetujui.\n"
         "- Baris berstatus rejected tidak bisa disimpan: jelaskan alasannya dan tawarkan diskon lebih kecil.\n"
@@ -95,8 +98,14 @@ def system_prompt(context: dict, user: dict, today: date | None = None) -> str:
 
 def create_client():
     from google import genai  # diimpor di sini agar tes bisa jalan tanpa SDK
+    from google.genai import types
 
-    return genai.Client()  # membaca GEMINI_API_KEY dari environment
+    # SDK menuruti header Retry-After tanpa batas: saat kuota harian habis, ia tidur berjam-jam. Karena
+    # itu 429 dan 503 tidak diulang; pengguna langsung mendapat pesan gagal dan jatahnya dikembalikan.
+    return genai.Client(http_options=types.HttpOptions(  # membaca GEMINI_API_KEY dari environment
+        timeout=MODEL_TIMEOUT_MS,
+        retry_options=types.HttpRetryOptions(attempts=1, http_status_codes=[408, 500, 502, 504]),
+    ))
 
 
 def _usage(interaction) -> dict:

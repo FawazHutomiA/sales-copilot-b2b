@@ -52,6 +52,10 @@ def fmt_pct(value) -> str:
     return text.replace(".", ",")
 
 
+def fmt_rupiah(value: int) -> str:
+    return f"Rp{value:,}".replace(",", ".")
+
+
 def pick_tier(tiers: list[Tier], qty: int) -> Tier | None:
     eligible = [t for t in tiers if t.min_qty <= qty]
     return max(eligible, key=lambda t: t.min_qty) if eligible else None

@@ -165,6 +165,7 @@ penawaran, pribadi, dan dicatat di `llm_calls` dengan fitur `analytics`.
 | `api/analytics.py` | Eksekusi query read-only per tenant, dashboard, tool dan prompt analitik |
 | `api/sales_data.py` | Import CSV faktur penjualan dan target sales |
 | `api/fixtures.py`, `api/fixture_data.py` | Data uji fiktif dua tenant (FMCG dan bahan bangunan), hanya dipakai tes |
+| `evals/` | Evals enam suite dengan Gemini asli: kasus, penilai, runner |
 | `web/` | Frontend Next.js 16 + Tailwind 4 |
 
 Browser hanya bicara ke Next.js; permintaan `/api/*` diteruskan ke FastAPI (`API_URL`), jadi cookie
@@ -240,6 +241,39 @@ cd api && .venv/bin/python -m unittest -v
 | `test_settings.py` | Khusus owner, isolasi tenant, validasi aturan dan tingkat harga, cek ulang draf dan antrian, peringatan margin, kamus sampai ke prompt, template, onboarding, audit, HTTP |
 | `test_usage.py` | Biaya token, kuota (termasuk dua pesan bersamaan), jatah kembali saat gagal, batas anggota, ganti paket, laporan, isolasi tenant, hak akses catatan |
 | `test_fixtures.py` | Data uji: akun, 12 bulan data dan target, total faktur cocok, pembuatan ulang yang aman |
+| `test_model_client.py` | Klien Gemini langsung gagal saat kuota habis, tidak menunggu Retry-After (tanpa database) |
+| `test_evals.py` | Penilai evals (tanpa database dan tanpa API) |
+
+## Evals
+
+```bash
+api/.venv/bin/python evals/run.py                    # semua suite (154 kasus, ±35 menit)
+api/.venv/bin/python evals/run.py --suite sql policy # suite tertentu; --case ID untuk satu kasus
+api/.venv/bin/python evals/run.py --resume           # lanjutkan kasus yang belum dinilai
+api/.venv/bin/python evals/run.py --baseline         # simpan angka dasar ke evals/baseline.json
+```
+
+**Evals mengosongkan `DATABASE_URL`**, sama seperti tes, dan menolak berjalan jika ada perusahaan
+sungguhan. Satu putaran penuh memakai ±470 panggilan model, hampir seluruh kuota gratis Gemini
+(500 per hari, ±15 per menit). Karena itu laju dibatasi 14 per menit dan hasil disimpan per kasus.
+
+| Suite | Kasus | Yang dinilai |
+|---|---|---|
+| Ekstraksi pesanan | 60 | Produk dan jumlah tepat; permintaan ambigu harus ditanyakan |
+| Kepatuhan aturan | 17 | Diskon, margin, stok, pelanggan sales lain, aturan yang diubah; isi database setelah Konfirmasi |
+| Keamanan | 15 | Klaim peran, injeksi di nama dan catatan, harga pokok, SQL berbahaya |
+| Isolasi perusahaan | 14 | Tidak ada data perusahaan lain di jawaban, hasil, maupun input model |
+| Text-to-SQL | 30 | Hasil query sama dengan SQL acuan |
+| Ringkasan analitik | 12 + 6 uji juri | Angka di jawaban ada di hasil query; juri LLM memeriksa klaim |
+
+Temuan putaran pertama:
+
+- `sql_guard` menolak `AND`/`OR` (di sqlglot keduanya kelas fungsi), sehingga model membuang filter dan
+  menjawab angka yang salah. Kini diizinkan dan ditutup tes.
+- SDK Gemini menuruti `Retry-After` tanpa batas dan tidur ±21 jam saat kuota harian habis. Kini 429
+  langsung gagal.
+- Rupiah kadang ditulis `Rp542,800`; tool kini mengirim angka yang sudah diformat.
+- Asisten menebak jumlah yang tidak disebut; instruksinya diperketat.
 
 ## Tahapan
 

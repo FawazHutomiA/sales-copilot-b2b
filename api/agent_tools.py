@@ -16,6 +16,7 @@ import quotes
 from auth import AppError, allowed
 from catalog import customer_scope
 from db import as_tenant
+from pricing import fmt_rupiah
 
 MAX_RESULTS = 8
 STOPWORDS = {"dan", "yang", "untuk", "atau", "minta", "mau", "pesan", "beli", "sama", "dengan", "isi"}
@@ -93,7 +94,7 @@ class QuoteTools:
         best = ranked[0][0] if ranked else 0
         found = [
             {"product_id": r["id"], "sku": r["sku"], "nama": r["name"], "satuan": r["unit"],
-             "isi": r["unit_content"], "harga_dasar": r["base_price"], "stok": r["stock"]}
+             "isi": r["unit_content"], "harga_dasar": fmt_rupiah(r["base_price"]), "stok": r["stock"]}
             for s, r in ranked if s >= 2 and s >= best - 2
         ][:MAX_RESULTS]
         return {"hasil": found}
@@ -147,15 +148,15 @@ class QuoteTools:
                     "tingkat": line["tier_name"],
                     "potongan_tingkat_persen": line["tier_discount_pct"],
                     "diskon_tambahan_persen": line["extra_discount_pct"],
-                    "harga_satuan": line["unit_price"],
-                    "subtotal": line["line_total"],
+                    "harga_satuan": fmt_rupiah(line["unit_price"]),
+                    "subtotal": fmt_rupiah(line["line_total"]),
                     "status": line["status"],
                     **({"alasan": line["reason"]} if line["reason"] else {}),
                 }
                 for line in public["lines"]
             ],
-            "total": public["summary"]["total"],
-            "potongan_total": public["summary"]["discount_total"],
+            "total": fmt_rupiah(public["summary"]["total"]),
+            "potongan_total": fmt_rupiah(public["summary"]["discount_total"]),
             "perlu_persetujuan_manajer": public["needs_approval"],
             "bisa_disimpan": not blocked,
             "peringatan_stok": warnings,
@@ -175,7 +176,7 @@ class QuoteTools:
             return {"error": f"Penawaran {nomor or '(kosong)'} tidak ditemukan atau bukan milik Anda"}
         return {
             "nomor": row["number"], "pelanggan": row["customer"], "status": row["status"],
-            "pemeriksaan_aturan": row["check_status"], "total": row["total"],
+            "pemeriksaan_aturan": row["check_status"], "total": fmt_rupiah(row["total"]),
             "berlaku_sampai": row["valid_until"].isoformat(),
         }
 

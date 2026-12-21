@@ -24,6 +24,25 @@ class SqlGuardTest(unittest.TestCase):
         ):
             self.assertIn("LIMIT", check(sql), sql)
 
+    def test_keeps_every_condition(self):
+        """AND/OR pernah ditolak sebagai "fungsi", sehingga model membuang syarat dan jawabannya salah."""
+        kept = check("SELECT sum(total) FROM invoices WHERE bulan >= '2026-07-01' AND bulan <= '2026-09-01' "
+                     "AND (wilayah = 'Jakarta' OR NOT sales ILIKE '%andi%')")
+        for part in ("2026-07-01", "2026-09-01", " AND ", " OR ", "NOT "):
+            self.assertIn(part, kept)
+
+    def test_allows_common_postgres_forms(self):
+        for sql in (
+            "SELECT 1 FROM invoices WHERE sales = ANY(ARRAY['a', 'b']) AND pelanggan ~* 'toko'",
+            "SELECT 1 FROM invoices WHERE bulan = to_date('2026-11', 'YYYY-MM') OR bulan = make_date(2026, 11, 1)",
+            "SELECT sales, bool_or(realisasi >= target) FROM sales_targets GROUP BY 1",
+        ):
+            check(sql)
+
+    def test_forbidden_functions_stay_rejected_inside_conditions(self):
+        self.assertIn("tidak diizinkan", self.rejected("SELECT 1 FROM invoices WHERE total > 1 AND pg_sleep(9) IS NULL"))
+        self.assertIn("tidak ada", self.rejected("SELECT 1 FROM invoices WHERE total > 1 OR total IN (SELECT id FROM users)"))
+
     def test_forces_limit(self):
         self.assertTrue(check("SELECT * FROM invoices").endswith(f"LIMIT {MAX_ROWS}"))
         self.assertTrue(check("SELECT * FROM invoices LIMIT 100000").endswith(f"LIMIT {MAX_ROWS}"))

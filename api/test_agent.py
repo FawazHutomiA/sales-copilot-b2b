@@ -147,7 +147,7 @@ class AgentTest(unittest.TestCase):
             {"product_id": self.products["SMN-50"], "jumlah": 50, "diskon_persen": 0},
             {"product_id": self.products["CAT-5"], "jumlah": 5, "diskon_persen": 8},
         ])
-        self.assertEqual(result["baris"][0]["harga_satuan"], 61_100)  # Partai -6%
+        self.assertEqual(result["baris"][0]["harga_satuan"], "Rp61.100")  # Partai -6%
         self.assertTrue(result["perlu_persetujuan_manajer"])
         self.assertTrue(result["bisa_disimpan"])
         self.assertEqual(len(result["peringatan_stok"]), 1)
