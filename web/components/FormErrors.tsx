@@ -44,7 +44,7 @@ export function messageFor(el: Field): string {
   if (el.validity.typeMismatch && el.type === "email") return "Format email belum benar, contoh: nama@domain.com.";
   if (el.validity.rangeUnderflow) return `${label} minimal ${(el as HTMLInputElement).min}.`;
   if (el.validity.rangeOverflow) return `${label} maksimal ${(el as HTMLInputElement).max}.`;
-  if (el.validity.stepMismatch) return `${label} harus bilangan bulat.`;
+  if (el.validity.stepMismatch) return Number((el as HTMLInputElement).step) < 1 ? `${label} maksimal dua angka desimal.` : `${label} harus bilangan bulat.`;
   if (el.validity.patternMismatch) return el.title || `${label} formatnya belum sesuai.`;
   return "";
 }

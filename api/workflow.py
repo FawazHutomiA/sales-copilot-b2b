@@ -105,6 +105,9 @@ def approve(conn, user: dict, quote_id, discounts: dict | None = None, note: str
         changed = {p: d for p, d in _new_discounts(discounts, lines).items()
                    if d != Decimal(str(next(l for l in lines if l["position"] == p)["extra_discount_pct"]))}
         changes = []
+        if not changed and row["check_status"] == "rejected":  # aturan berubah setelah diajukan
+            raise AppError(400, "Aturan perusahaan berubah dan ada baris yang kini melanggar. "
+                                "Kurangi diskonnya atau tolak penawaran ini.")
         if changed:
             new_lines = [{"product_id": l["product_id"], "qty": l["qty"],
                           "discount_pct": changed.get(l["position"], l["extra_discount_pct"])} for l in lines]

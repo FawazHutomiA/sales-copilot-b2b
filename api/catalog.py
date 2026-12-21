@@ -42,7 +42,7 @@ CUSTOMER_REQUIRED = ("name", "type", "region")
 
 COLUMN_LABEL = {
     "sku": "sku", "name": "nama", "category": "kategori", "unit": "satuan", "cost_price": "harga_pokok",
-    "base_price": "harga_dasar", "type": "tipe", "region": "wilayah",
+    "base_price": "harga_dasar", "term": "istilah", "meaning": "arti", "type": "tipe", "region": "wilayah",
 }
 
 

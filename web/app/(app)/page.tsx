@@ -6,6 +6,7 @@ import { useMe } from "@/components/Session";
 import { Alert } from "@/components/ui";
 import { api, type Overview } from "@/lib/api";
 import { Skeleton } from "@/components/Loading";
+import Onboarding from "@/components/Onboarding";
 
 const number = new Intl.NumberFormat("id-ID");
 
@@ -46,7 +47,10 @@ export default function HomePage() {
               </div>
             ))}
           </section>
-          {data.counts.products === 0 && (
+          {data.onboarding && (
+            <Onboarding steps={data.onboarding} onClose={() => setData({ ...data, onboarding: null })} />
+          )}
+          {data.counts.products === 0 && !data.onboarding && (
             <Alert tone="success">
               Ruang kerja Anda masih kosong.{" "}
               {me.permissions.includes("manage_catalog")
@@ -56,7 +60,7 @@ export default function HomePage() {
           )}
           <section className="grid gap-4 md:grid-cols-2">
             <div className="rounded-2xl border border-slate-200 bg-white p-5">
-              <h2 className="font-semibold">Aturan diskon</h2>
+              <Heading title="Aturan diskon" editable={me.permissions.includes("manage_settings")} />
               {data.settings && (
                 <dl className="mt-3 space-y-2 text-sm">
                   <Row label="Sales boleh langsung" value={`≤ ${data.settings.sales_discount_max}%`} />
@@ -67,7 +71,7 @@ export default function HomePage() {
               )}
             </div>
             <div className="rounded-2xl border border-slate-200 bg-white p-5">
-              <h2 className="font-semibold">Tingkat harga</h2>
+              <Heading title="Tingkat harga" editable={me.permissions.includes("manage_settings")} />
               <table className="mt-3 w-full text-sm">
                 <thead className="text-left text-xs text-slate-500">
                   <tr><th className="pb-2 font-medium">Tingkat</th><th className="pb-2 font-medium">Mulai jumlah</th><th className="pb-2 text-right font-medium">Potongan</th></tr>
@@ -86,6 +90,15 @@ export default function HomePage() {
           </section>
         </>
       )}
+    </div>
+  );
+}
+
+function Heading({ title, editable }: { title: string; editable: boolean }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3">
+      <h2 className="font-semibold">{title}</h2>
+      {editable && <Link href="/pengaturan" className="text-sm font-medium text-brand-700 hover:underline">Ubah</Link>}
     </div>
   );
 }

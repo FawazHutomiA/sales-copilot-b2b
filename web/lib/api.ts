@@ -57,7 +57,27 @@ export type Overview = {
     min_margin_pct: number;
     quote_valid_days: number;
   } | null;
-  price_tiers: { name: string; min_qty: number; discount_pct: number }[];
+  price_tiers: PriceTier[];
+  /** Langkah persiapan untuk owner; null jika bukan owner, selesai, atau disembunyikan. */
+  onboarding: Record<"template" | "products" | "rules" | "team" | "customers", boolean> | null;
+};
+
+export type PriceTier = { name: string; min_qty: number; discount_pct: number };
+export type Rules = { sales_discount_max: number; manager_discount_max: number; min_margin_pct: number; quote_valid_days: number };
+export type Term = { id: number; term: string; meaning: string };
+export type IndustryTemplate = { key: string; name: string; description: string; rules: Rules; tiers: PriceTier[]; glossary_count: number };
+
+/** Pengaturan perusahaan (khusus owner). */
+export type Settings = {
+  company: { name: string; industry: string; template_applied: boolean };
+  rules: Rules;
+  tiers: PriceTier[];
+  glossary: Term[];
+  glossary_max: number;
+  below_margin: { tier: string; count: number; examples: string[] }[];
+  templates: IndustryTemplate[];
+  /** Ada setelah aturan disimpan: jumlah penawaran terbuka yang statusnya berubah. */
+  quotes_rechecked?: number;
 };
 
 export const ROLE_LABEL: Record<Role, string> = { owner: "Owner", manager: "Manajer", sales: "Sales" };

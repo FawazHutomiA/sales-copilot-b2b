@@ -4,11 +4,11 @@ SaaS sales copilot AI untuk distributor B2B. Setiap perusahaan (tenant) punya ka
 tingkat harga, aturan diskon, dan timnya sendiri. Sales menyusun penawaran lewat chat, diskon besar
 disetujui manajer, dan manajer bertanya angka penjualan dalam bahasa sehari-hari.
 
-**Status: F4 (analitik).** Sudah ada: tenant, akun dan peran, undangan, isolasi data dengan
+**Status: F5 (onboarding dan pengaturan).** Sudah ada: tenant, akun dan peran, undangan, isolasi data dengan
 PostgreSQL Row-Level Security, import CSV produk, pelanggan, faktur penjualan, dan target, mesin harga
 (tingkat harga, diskon tambahan, batas margin), draf penawaran, asisten penawaran berbasis Gemini,
 alur persetujuan diskon dengan jejak audit, PDF, link penawaran untuk pelanggan, dashboard penjualan,
-dan tanya data (text-to-SQL). Tidak ada data demo: database hanya berisi perusahaan yang mendaftar.
+tanya data (text-to-SQL), serta pengaturan aturan, tingkat harga, dan kamus oleh owner. Tidak ada data demo: database hanya berisi perusahaan yang mendaftar.
 
 ## Aturan harga
 
@@ -23,6 +23,24 @@ Setiap baris penawaran dihitung oleh `api/pricing.py`, satu-satunya tempat angka
 Baris yang ditolak membuat penawaran tidak bisa disimpan. Sales tidak melihat harga pokok, margin,
 atau harga terendah yang diizinkan (angka itu bisa dipakai menebak harga pokok), hanya pelanggannya
 sendiri, dan hanya penawarannya sendiri.
+
+## Onboarding dan pengaturan
+
+Owner melihat daftar langkah di beranda (pilih bidang usaha, periksa aturan, import produk, undang
+tim, import pelanggan) sampai semuanya selesai atau disembunyikan. Halaman **Pengaturan** (khusus
+owner) berisi:
+
+- **Bidang usaha**: template FMCG, bahan bangunan, atau bidang lain mengisi aturan, tingkat harga, dan
+  kamus awal. Menerapkan ulang mengganti aturan dan tingkat harga; istilah milik sendiri tetap ada.
+- **Aturan diskon dan margin**: langsung berlaku di form, asisten, dan persetujuan. Draf, penawaran
+  ditolak, dan antrian persetujuan dicek ulang saat aturan disimpan, jadi draf lama tidak bisa lolos
+  dengan aturan lama. Harga tersimpan tidak berubah; penawaran yang sudah disetujui tidak disentuh.
+- **Tingkat harga**: 1 sampai 6 tingkat, mulai dari jumlah 1, potongan tidak boleh mengecil. Owner
+  diperingatkan jika ada produk yang di bawah margin minimum pada suatu tingkat.
+- **Kamus istilah**: maksimal 150 istilah, ditulis satu per satu atau import CSV, disisipkan ke prompt
+  asisten.
+
+Setiap perubahan dicatat di `audit_log`.
 
 ## Persetujuan dan pengiriman
 
@@ -109,6 +127,8 @@ penawaran, pribadi, dan dicatat di `llm_calls` dengan fitur `analytics`.
 | `api/db.py` | Koneksi, migrasi, dan `as_tenant()` untuk transaksi atas nama satu tenant |
 | `api/auth.py` | Daftar perusahaan, login, sesi, undangan, tim |
 | `api/pricing.py` | Mesin harga: tingkat, diskon, batas margin (tanpa database) |
+| `api/settings.py` | Pengaturan owner: aturan (dan cek ulang penawaran terbuka), tingkat harga, kamus, template, onboarding |
+| `api/industry_templates.py` | Isi template bidang usaha |
 | `api/catalog.py` | Daftar dan import CSV produk serta pelanggan |
 | `api/quotes.py` | Draf penawaran: hitung, simpan, ubah, hapus, nomor PN-YYMM-0001, kedaluwarsa |
 | `api/workflow.py` | Ajukan, setujui (ubah diskon), tolak, bagikan, antrian, link pelanggan, audit |
@@ -192,11 +212,12 @@ cd api && .venv/bin/python -m unittest -v
 | `test_agent.py` | Agent dengan model palsu: tool, usulan dan Konfirmasi, usulan lama ditolak, harga pokok tidak masuk model, percakapan pribadi, kegagalan model, kunci percakapan, HTTP |
 | `test_sql_guard.py` | Validator SQL: SELECT dan CTE diizinkan, LIMIT dipaksa, tulis/kunci/fungsi berbahaya/tabel di luar view ditolak (tanpa database) |
 | `test_analytics.py` | Import faktur (ganti nomor sama, validasi) dan target, hanya data tenant sendiri tanpa filter, lapisan database read-only walau validator dilewati, sales ditolak, dashboard, agent dengan model palsu (query ditolak dikembalikan ke model, hasil tersimpan, grafik tidak valid dibuang), HTTP |
+| `test_settings.py` | Khusus owner, isolasi tenant, validasi aturan dan tingkat harga, cek ulang draf dan antrian, peringatan margin, kamus sampai ke prompt, template, onboarding, audit, HTTP |
 | `test_fixtures.py` | Data uji: akun, 12 bulan data dan target, total faktur cocok, pembuatan ulang yang aman |
 
 ## Tahapan
 
 F0 fondasi (selesai) · F1 inti penawaran tanpa AI dan import CSV (selesai) · F2 agent penawaran
 (selesai) · F3 persetujuan dan PDF (selesai) · F4 analitik text-to-SQL dan dashboard (selesai) · F5 onboarding, aturan,
-dan kamus istilah · F6 pemakaian LLM dan kuota per
+dan kamus istilah (selesai) · F6 pemakaian LLM dan kuota per
 tenant · F7 evals · F8 deploy dan dokumentasi · F9 MCP (opsional).

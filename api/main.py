@@ -20,6 +20,7 @@ import chat
 import pdf
 import quotes
 import sales_data
+import settings
 import workflow
 from db import as_tenant, connect, database_url
 
@@ -150,6 +151,36 @@ class ChatMessage(BaseModel):
     message: str
 
 
+class CompanyName(BaseModel):
+    name: str
+
+
+class RulesBody(BaseModel):
+    sales_discount_max: float
+    manager_discount_max: float
+    min_margin_pct: float
+    quote_valid_days: int
+
+
+class TierBody(BaseModel):
+    name: str
+    min_qty: int
+    discount_pct: float
+
+
+class TiersBody(BaseModel):
+    tiers: list[TierBody]
+
+
+class GlossaryEntry(BaseModel):
+    term: str
+    meaning: str
+
+
+class TemplateChoice(BaseModel):
+    template: str
+
+
 class ConfirmProposal(BaseModel):
     proposal_id: str
 
@@ -244,7 +275,7 @@ def overview(user=Depends(current_user), conn=Depends(database)):
             "(SELECT count(*) FROM invoices) AS invoices, "
             "(SELECT count(*) FROM users) AS members"
         ).fetchone()
-        settings = conn.execute(
+        rules = conn.execute(
             "SELECT sales_discount_max, manager_discount_max, min_margin_pct, quote_valid_days "
             "FROM tenant_settings"
         ).fetchone()
@@ -253,9 +284,63 @@ def overview(user=Depends(current_user), conn=Depends(database)):
         ).fetchall()
     return {
         "counts": counts,
-        "settings": {k: float(v) for k, v in settings.items()} if settings else None,
+        "settings": {k: float(v) for k, v in rules.items()} if rules else None,
         "price_tiers": [{**t, "discount_pct": float(t["discount_pct"])} for t in tiers],
+        "onboarding": settings.onboarding(conn, user),
     }
+
+
+# ---------------------------------------------------------------- pengaturan perusahaan (owner)
+
+@app.get("/api/settings")
+def get_settings(user=Depends(current_user), conn=Depends(database)):
+    return settings.get(conn, user)
+
+
+@app.put("/api/settings/company")
+def rename_company(body: CompanyName, user=Depends(current_user), conn=Depends(database)):
+    return settings.rename(conn, user, body.name)
+
+
+@app.put("/api/settings/rules")
+def save_rules(body: RulesBody, user=Depends(current_user), conn=Depends(database)):
+    return settings.save_rules(conn, user, body.model_dump())
+
+
+@app.put("/api/settings/tiers")
+def save_tiers(body: TiersBody, user=Depends(current_user), conn=Depends(database)):
+    return settings.save_tiers(conn, user, [t.model_dump() for t in body.tiers])
+
+
+@app.post("/api/settings/template")
+def apply_template(body: TemplateChoice, user=Depends(current_user), conn=Depends(database)):
+    return settings.apply_template(conn, user, body.template)
+
+
+@app.post("/api/settings/glossary")
+def add_term(body: GlossaryEntry, user=Depends(current_user), conn=Depends(database)):
+    return settings.add_term(conn, user, body.term, body.meaning)
+
+
+@app.post("/api/settings/glossary/import")
+def import_glossary(body: CsvUpload, user=Depends(current_user), conn=Depends(database)):
+    return settings.import_glossary(conn, user, body.csv)
+
+
+@app.put("/api/settings/glossary/{term_id}")
+def update_term(term_id: int, body: GlossaryEntry, user=Depends(current_user), conn=Depends(database)):
+    return settings.update_term(conn, user, term_id, body.term, body.meaning)
+
+
+@app.delete("/api/settings/glossary/{term_id}")
+def delete_term(term_id: int, user=Depends(current_user), conn=Depends(database)):
+    return settings.delete_term(conn, user, term_id)
+
+
+@app.post("/api/onboarding/close")
+def close_onboarding(user=Depends(current_user), conn=Depends(database)):
+    settings.close_onboarding(conn, user)
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------- katalog

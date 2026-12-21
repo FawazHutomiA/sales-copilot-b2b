@@ -63,6 +63,28 @@ def min_price(cost_price: int, rules: Rules) -> int:
     return int(floor.to_integral_value(rounding=ROUND_CEILING))
 
 
+def tier_price(base_price: int, tier_pct) -> int:
+    return _rupiah(_dec(base_price) * (1 - _dec(tier_pct) / 100))
+
+
+def check_line(unit_price: int, cost_price: int, extra_discount_pct, rules: Rules) -> tuple[str, str]:
+    """Bandingkan harga akhir dan diskon tambahan dengan aturan: (status, alasan)."""
+    extra, floor = _dec(extra_discount_pct), min_price(cost_price, rules)
+    if extra > _dec(rules.manager_discount_max):
+        return "rejected", f"Diskon {fmt_pct(extra)}% melebihi batas maksimal {fmt_pct(rules.manager_discount_max)}%."
+    if unit_price < floor:
+        return "rejected", (
+            f"Harga Rp{unit_price:,} di bawah batas margin minimum {{margin}}% "
+            f"(terendah Rp{floor:,})."
+        ).replace(",", ".").replace("{margin}", fmt_pct(rules.min_margin_pct))
+    if extra > _dec(rules.sales_discount_max):
+        return "approval", (
+            f"Diskon {fmt_pct(extra)}% di atas batas sales {fmt_pct(rules.sales_discount_max)}%, "
+            "perlu persetujuan manajer."
+        )
+    return "ok", ""
+
+
 def price_line(*, base_price: int, cost_price: int, qty: int, extra_discount_pct, tiers: list[Tier],
                rules: Rules) -> dict:
     """Hitung satu baris penawaran beserta hasil pemeriksaan aturan."""
@@ -73,24 +95,10 @@ def price_line(*, base_price: int, cost_price: int, qty: int, extra_discount_pct
         raise ValueError("Diskon harus antara 0 dan 100 persen")
     tier = pick_tier(tiers, qty)
     tier_pct = _dec(tier.discount_pct) if tier else Decimal(0)
-    tier_price = _rupiah(_dec(base_price) * (1 - tier_pct / 100))
-    unit_price = _rupiah(_dec(tier_price) * (1 - extra / 100))
+    after_tier = tier_price(base_price, tier_pct)
+    unit_price = _rupiah(_dec(after_tier) * (1 - extra / 100))
     floor = min_price(cost_price, rules)
-
-    if extra > _dec(rules.manager_discount_max):
-        status, reason = "rejected", f"Diskon {fmt_pct(extra)}% melebihi batas maksimal {fmt_pct(rules.manager_discount_max)}%."
-    elif unit_price < floor:
-        status, reason = "rejected", (
-            f"Harga Rp{unit_price:,} di bawah batas margin minimum {{margin}}% "
-            f"(terendah Rp{floor:,})."
-        ).replace(",", ".").replace("{margin}", fmt_pct(rules.min_margin_pct))
-    elif extra > _dec(rules.sales_discount_max):
-        status, reason = "approval", (
-            f"Diskon {fmt_pct(extra)}% di atas batas sales {fmt_pct(rules.sales_discount_max)}%, "
-            "perlu persetujuan manajer."
-        )
-    else:
-        status, reason = "ok", ""
+    status, reason = check_line(unit_price, cost_price, extra, rules)
 
     margin = (unit_price - cost_price) / unit_price * 100 if unit_price else 0.0
     return {
@@ -98,7 +106,7 @@ def price_line(*, base_price: int, cost_price: int, qty: int, extra_discount_pct
         "base_price": base_price,
         "tier_name": tier.name if tier else None,
         "tier_discount_pct": _pct(tier_pct),
-        "tier_price": tier_price,
+        "tier_price": after_tier,
         "extra_discount_pct": _pct(extra),
         "unit_price": unit_price,
         "line_total": unit_price * qty,
