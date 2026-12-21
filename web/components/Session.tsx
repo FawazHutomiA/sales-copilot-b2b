@@ -18,6 +18,7 @@ export function useMe(): Me {
 
 const NAV = [
   { href: "/", label: "Beranda", permission: null },
+  { href: "/asisten", label: "Asisten", permission: "quote" },
   { href: "/penawaran", label: "Penawaran", permission: "quote" },
   { href: "/produk", label: "Produk", permission: null },
   { href: "/pelanggan", label: "Pelanggan", permission: null },

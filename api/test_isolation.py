@@ -20,8 +20,9 @@ PASSWORD = "rahasia-uji-123"
 TENANT_TABLES = [
     "users", "tenant_settings", "price_tiers", "glossary", "regions", "categories", "products",
     "customers", "sales_targets", "invoices", "invoice_lines", "audit_log", "quotes", "quote_lines",
+    "chat_threads", "llm_calls",
 ]
-EMPTY_IN_FIXTURES = {"audit_log", "quotes", "quote_lines"}
+EMPTY_IN_FIXTURES = {"audit_log", "quotes", "quote_lines", "chat_threads", "llm_calls"}
 ANALYTICS_VIEWS = ["sales_lines", "invoices", "sales_targets", "products", "customers"]
 
 

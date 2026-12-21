@@ -142,3 +142,25 @@ export const QUOTE_STATUS: Record<QuoteSummary["status"], string> = {
   sent: "Terkirim",
   expired: "Kedaluwarsa",
 };
+
+export type ChatProposal = Preview & {
+  id: string;
+  can_save: boolean;
+  stock_warnings: string[];
+  saved_quote?: { id: number; number: string };
+};
+
+export type ChatMessage =
+  | { role: "user"; text: string }
+  | { role: "assistant"; text: string; proposal?: ChatProposal }
+  | { role: "event"; text: string; quote?: { id: number; number: string } };
+
+export type ChatThread = {
+  id: number;
+  title: string;
+  messages: ChatMessage[];
+  proposal_id: string | null;
+  updated_at: string;
+};
+
+export type ChatThreadSummary = { id: number; title: string; updated_at: string };

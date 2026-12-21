@@ -12,8 +12,10 @@ from fastapi import Cookie, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+import agent
 import auth
 import catalog
+import chat
 import quotes
 from db import as_tenant, connect, database_url
 
@@ -137,6 +139,15 @@ class QuoteBody(BaseModel):
     customer_id: int | None = None
     lines: list[QuoteLine]
     note: str | None = None
+
+
+class ChatMessage(BaseModel):
+    thread_id: int | None = None
+    message: str
+
+
+class ConfirmProposal(BaseModel):
+    proposal_id: str
 
 
 def _lines(body: QuoteBody) -> list[dict]:
@@ -286,3 +297,45 @@ def update_quote(quote_id: int, body: QuoteBody, user=Depends(current_user), con
 def delete_quote(quote_id: int, user=Depends(current_user), conn=Depends(database)):
     quotes.delete(conn, user, quote_id)
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- asisten penawaran
+
+_model_client = None
+
+
+def model_client():
+    """Klien Gemini dibuat sekali per proses. Tes mengganti dependency ini dengan model palsu."""
+    global _model_client
+    if _model_client is None:
+        if not os.getenv("GEMINI_API_KEY"):
+            raise HTTPException(503, "Asisten belum dikonfigurasi")
+        _model_client = agent.create_client()
+    return _model_client
+
+
+@app.get("/api/chat/threads")
+def chat_threads(user=Depends(current_user), conn=Depends(database)):
+    return {"threads": chat.list_threads(conn, user)}
+
+
+@app.get("/api/chat/threads/{thread_id}")
+def chat_thread(thread_id: int, user=Depends(current_user), conn=Depends(database)):
+    return chat.get_thread(conn, user, thread_id)
+
+
+@app.delete("/api/chat/threads/{thread_id}")
+def delete_chat_thread(thread_id: int, user=Depends(current_user), conn=Depends(database)):
+    chat.delete_thread(conn, user, thread_id)
+    return {"ok": True}
+
+
+@app.post("/api/chat")
+def chat_send(body: ChatMessage, user=Depends(current_user), conn=Depends(database),
+              client=Depends(model_client)):
+    return chat.send(conn, client, user, body.thread_id, body.message)
+
+
+@app.post("/api/chat/threads/{thread_id}/confirm")
+def chat_confirm(thread_id: int, body: ConfirmProposal, user=Depends(current_user), conn=Depends(database)):
+    return chat.confirm(conn, user, thread_id, body.proposal_id)
