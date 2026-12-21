@@ -4,11 +4,11 @@ SaaS sales copilot AI untuk distributor B2B. Setiap perusahaan (tenant) punya ka
 tingkat harga, aturan diskon, dan timnya sendiri. Sales menyusun penawaran lewat chat, diskon besar
 disetujui manajer, dan manajer bertanya angka penjualan dalam bahasa sehari-hari.
 
-**Status: F3 (persetujuan dan PDF).** Sudah ada: tenant, akun dan peran, undangan, isolasi data
-dengan PostgreSQL Row-Level Security, view analitik, import CSV produk dan pelanggan, mesin harga
+**Status: F4 (analitik).** Sudah ada: tenant, akun dan peran, undangan, isolasi data dengan
+PostgreSQL Row-Level Security, import CSV produk, pelanggan, faktur penjualan, dan target, mesin harga
 (tingkat harga, diskon tambahan, batas margin), draf penawaran, asisten penawaran berbasis Gemini,
-alur persetujuan diskon dengan jejak audit, PDF, dan link penawaran untuk pelanggan. Tidak ada data
-demo: database hanya berisi perusahaan yang mendaftar. Analitik chat menyusul.
+alur persetujuan diskon dengan jejak audit, PDF, link penawaran untuk pelanggan, dashboard penjualan,
+dan tanya data (text-to-SQL). Tidak ada data demo: database hanya berisi perusahaan yang mendaftar.
 
 ## Aturan harga
 
@@ -73,6 +73,33 @@ Guardrail:
 Butuh `GEMINI_API_KEY` di `api/.env`. Tanpa kunci, halaman Asisten menampilkan pesan bahwa asisten
 belum dikonfigurasi; fitur lain tetap jalan.
 
+## Analitik
+
+Menu **Analitik** (owner dan manajer) punya tiga bagian:
+
+- **Dashboard**: angka tetap tanpa LLM dari bulan terakhir yang punya faktur: penjualan dan
+  perubahannya, margin, capaian target, antrian persetujuan, tren 12 bulan, per wilayah, produk
+  terlaris, dan capaian tiap sales.
+- **Tanya data**: manajer bertanya dalam bahasa sehari-hari ("wilayah mana yang paling turun bulan
+  ini?"). Agent menulis SQL lewat satu tool, `jalankan_sql`, lalu menjawab dari hasilnya. Layar
+  menampilkan jawaban, grafik (garis atau batang, dipilih model dan divalidasi server), tabel, dan
+  query yang dijalankan.
+- **Data penjualan**: import faktur (baris dengan nomor sama = satu faktur; nomor yang sudah ada
+  diganti) dan target sales per bulan dari CSV. Harga pokok per baris diambil dari katalog saat import.
+
+Query dari model melewati dua lapis pengaman:
+
+1. `api/sql_guard.py` mem-parse SQL dengan sqlglot: tepat satu `SELECT` (boleh `WITH`/`UNION`), hanya
+   view analitik atau CTE, fungsi dari daftar izin (tanpa `set_config`, `pg_sleep`, `dblink`, fungsi
+   file), tanpa `FOR UPDATE`/`INTO`, dan `LIMIT` dipaksa paling banyak 500.
+2. Database: transaksi `READ ONLY`, `statement_timeout` 5 detik, role `app_analytics` yang hanya bisa
+   `SELECT` pada view, dan view menyaring tenant dari sesi. Query tanpa filter perusahaan pun hanya
+   melihat data tenant sendiri.
+
+Query yang ditolak atau error dikembalikan ke model sebagai pesan agar diperbaiki. Model menerima
+paling banyak 60 baris; layar menyimpan hingga 200. Percakapan analitik terpisah dari asisten
+penawaran, pribadi, dan dicatat di `llm_calls` dengan fitur `analytics`.
+
 ## Struktur
 
 | Folder / file | Isi |
@@ -88,7 +115,10 @@ belum dikonfigurasi; fitur lain tetap jalan.
 | `api/pdf.py` | PDF penawaran (fpdf2) |
 | `api/agent.py` | Prompt dari konfigurasi tenant dan agent loop Gemini |
 | `api/agent_tools.py` | Tool agent: cari pelanggan/produk, hitung penawaran, status |
-| `api/chat.py` | Percakapan, usulan dan Konfirmasi, kunci per percakapan, pencatatan pemakaian |
+| `api/chat.py` | Percakapan (penawaran dan analitik), usulan dan Konfirmasi, kunci per percakapan, pencatatan pemakaian |
+| `api/sql_guard.py` | Validasi SQL dari model (sqlglot): hanya SELECT, view, dan fungsi yang diizinkan |
+| `api/analytics.py` | Eksekusi query read-only per tenant, dashboard, tool dan prompt analitik |
+| `api/sales_data.py` | Import CSV faktur penjualan dan target sales |
 | `api/fixtures.py`, `api/fixture_data.py` | Data uji fiktif dua tenant (FMCG dan bahan bangunan), hanya dipakai tes |
 | `web/` | Frontend Next.js 16 + Tailwind 4 |
 
@@ -160,11 +190,13 @@ cd api && .venv/bin/python -m unittest -v
 | `test_quotes.py` | Persetujuan per peran, aturan yang menolak simpan, nomor, akses sales, ubah dan hapus draf |
 | `test_workflow.py` | Ajukan (alasan wajib), langsung disetujui dalam wewenang, antrian, setujui dengan ubah diskon (aturan tetap berlaku), tolak dan revisi, peran, link pelanggan tanpa data internal, kedaluwarsa, PDF, harga terendah tersembunyi dari sales |
 | `test_agent.py` | Agent dengan model palsu: tool, usulan dan Konfirmasi, usulan lama ditolak, harga pokok tidak masuk model, percakapan pribadi, kegagalan model, kunci percakapan, HTTP |
+| `test_sql_guard.py` | Validator SQL: SELECT dan CTE diizinkan, LIMIT dipaksa, tulis/kunci/fungsi berbahaya/tabel di luar view ditolak (tanpa database) |
+| `test_analytics.py` | Import faktur (ganti nomor sama, validasi) dan target, hanya data tenant sendiri tanpa filter, lapisan database read-only walau validator dilewati, sales ditolak, dashboard, agent dengan model palsu (query ditolak dikembalikan ke model, hasil tersimpan, grafik tidak valid dibuang), HTTP |
 | `test_fixtures.py` | Data uji: akun, 12 bulan data dan target, total faktur cocok, pembuatan ulang yang aman |
 
 ## Tahapan
 
 F0 fondasi (selesai) · F1 inti penawaran tanpa AI dan import CSV (selesai) · F2 agent penawaran
-(selesai) · F3 persetujuan dan PDF (selesai) · F4 analitik text-to-SQL dan dashboard · F5 onboarding, aturan,
+(selesai) · F3 persetujuan dan PDF (selesai) · F4 analitik text-to-SQL dan dashboard (selesai) · F5 onboarding, aturan,
 dan kamus istilah · F6 pemakaian LLM dan kuota per
 tenant · F7 evals · F8 deploy dan dokumentasi · F9 MCP (opsional).

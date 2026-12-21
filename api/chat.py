@@ -7,6 +7,7 @@ import logging
 import secrets
 from datetime import date
 
+import analytics
 import quotes
 from agent import FALLBACK, MODEL, reply, system_prompt, tenant_context
 from agent_tools import QuoteTools
@@ -23,12 +24,18 @@ BUSY_SECONDS = 120
 log = logging.getLogger("tom-niaga")
 
 
-def _require(user: dict) -> None:
-    if not allowed(user, "quote"):
-        raise AppError(403, "Tidak punya akses ke asisten penawaran")
+KINDS = {"quote": ("quote", "Tidak punya akses ke asisten penawaran"),
+         "analytics": ("analytics", "Analitik hanya untuk manajer dan owner")}
+FEATURE = {"quote": "quote_agent", "analytics": "analytics"}
 
 
-def _thread(conn, user: dict, thread_id) -> dict:
+def _require(user: dict, kind: str = "quote") -> None:
+    permission, message = KINDS[kind]
+    if not allowed(user, permission):
+        raise AppError(403, message)
+
+
+def _thread(conn, user: dict, thread_id, kind: str = "quote") -> dict:
     """Percakapan milik pengguna ini. Dipanggil di dalam as_tenant."""
     try:
         thread_id = int(thread_id)
@@ -36,8 +43,8 @@ def _thread(conn, user: dict, thread_id) -> dict:
         raise AppError(404, "Percakapan tidak ditemukan") from e
     row = conn.execute(
         "SELECT id, title, messages, history, proposal, updated_at FROM chat_threads "
-        "WHERE id = %s AND user_id = %s",
-        (thread_id, user["id"]),
+        "WHERE id = %s AND user_id = %s AND kind = %s",
+        (thread_id, user["id"], kind),
     ).fetchone()
     if not row:
         raise AppError(404, "Percakapan tidak ditemukan")
@@ -60,27 +67,27 @@ def _thread_json(row: dict) -> dict:
     }
 
 
-def list_threads(conn, user: dict) -> list[dict]:
-    _require(user)
+def list_threads(conn, user: dict, kind: str = "quote") -> list[dict]:
+    _require(user, kind)
     with as_tenant(conn, user["tenant_id"]):
         rows = conn.execute(
-            "SELECT id, title, updated_at FROM chat_threads WHERE user_id = %s "
+            "SELECT id, title, updated_at FROM chat_threads WHERE user_id = %s AND kind = %s "
             "ORDER BY updated_at DESC LIMIT %s",
-            (user["id"], MAX_THREADS_LISTED),
+            (user["id"], kind, MAX_THREADS_LISTED),
         ).fetchall()
     return [{"id": r["id"], "title": r["title"], "updated_at": r["updated_at"].isoformat()} for r in rows]
 
 
-def get_thread(conn, user: dict, thread_id) -> dict:
-    _require(user)
+def get_thread(conn, user: dict, thread_id, kind: str = "quote") -> dict:
+    _require(user, kind)
     with as_tenant(conn, user["tenant_id"]):
-        return _thread_json(_thread(conn, user, thread_id))
+        return _thread_json(_thread(conn, user, thread_id, kind))
 
 
-def delete_thread(conn, user: dict, thread_id) -> None:
-    _require(user)
+def delete_thread(conn, user: dict, thread_id, kind: str = "quote") -> None:
+    _require(user, kind)
     with as_tenant(conn, user["tenant_id"]):
-        _thread(conn, user, thread_id)
+        _thread(conn, user, thread_id, kind)
         conn.execute("DELETE FROM chat_threads WHERE id = %s AND user_id = %s", (int(thread_id), user["id"]))
 
 
@@ -99,17 +106,17 @@ def _check_limits(conn, user: dict) -> None:
         raise AppError(429, "Kuota asisten perusahaan hari ini sudah habis. Coba lagi besok.")
 
 
-def _claim(conn, user: dict, thread_id: int | None, message: str) -> int:
+def _claim(conn, user: dict, thread_id: int | None, message: str, kind: str = "quote") -> int:
     """Buat percakapan baru atau kunci yang lama supaya dua pesan tidak diproses bersamaan."""
     with as_tenant(conn, user["tenant_id"]):
         if thread_id is None:
             title = " ".join(message.split())[:60]
             return conn.execute(
-                "INSERT INTO chat_threads (tenant_id, user_id, title, busy_until) "
-                "VALUES (%s, %s, %s, now() + make_interval(secs => %s)) RETURNING id",
-                (user["tenant_id"], user["id"], title, BUSY_SECONDS),
+                "INSERT INTO chat_threads (tenant_id, user_id, kind, title, busy_until) "
+                "VALUES (%s, %s, %s, %s, now() + make_interval(secs => %s)) RETURNING id",
+                (user["tenant_id"], user["id"], kind, title, BUSY_SECONDS),
             ).fetchone()["id"]
-        _thread(conn, user, thread_id)
+        _thread(conn, user, thread_id, kind)
         claimed = conn.execute(
             "UPDATE chat_threads SET busy_until = now() + make_interval(secs => %s) "
             "WHERE id = %s AND user_id = %s AND (busy_until IS NULL OR busy_until < now()) RETURNING id",
@@ -138,15 +145,15 @@ def _with_events(messages: list, message: str) -> str:
     return "[Catatan sistem, bukan dari pengguna: " + " ".join(events) + "]\n" + message
 
 
-def _record_calls(conn, user: dict, calls: list) -> None:
+def _record_calls(conn, user: dict, calls: list, feature: str = "quote_agent") -> None:
     if not calls:
         return
     with as_tenant(conn, user["tenant_id"]):
         for c in calls:
             conn.execute(
                 "INSERT INTO llm_calls (tenant_id, user_id, feature, model, input_tokens, output_tokens, "
-                "thought_tokens, latency_ms, ok) VALUES (%s, %s, 'quote_agent', %s, %s, %s, %s, %s, %s)",
-                (user["tenant_id"], user["id"], MODEL, c.get("input_tokens", 0), c.get("output_tokens", 0),
+                "thought_tokens, latency_ms, ok) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                (user["tenant_id"], user["id"], feature, MODEL, c.get("input_tokens", 0), c.get("output_tokens", 0),
                  c.get("thought_tokens", 0), c["latency_ms"], c["ok"]),
             )
 
@@ -220,3 +227,43 @@ def confirm(conn, user: dict, thread_id, proposal_id: str, today: date | None = 
         )
         row = _thread(conn, user, thread_id)
     return {**_thread_json(row), "quote": {"id": quote["id"], "number": quote["number"]}}
+
+
+# ---------------------------------------------------------------- analitik
+
+ANALYTICS_FALLBACK = "Maaf, saya belum bisa menjawab itu. Coba ulangi dengan pertanyaan yang lebih spesifik."
+
+
+def ask(conn, client, user: dict, thread_id, message: str, today: date | None = None) -> dict:
+    """Satu pertanyaan analitik: model menulis SQL lewat tool, hasilnya tampil sebagai tabel dan grafik."""
+    _require(user, "analytics")
+    message = (message or "").strip()
+    if not message or len(message) > MAX_MESSAGE:
+        raise AppError(400, f"Pesan harus 1 sampai {MAX_MESSAGE} karakter")
+    _check_limits(conn, user)
+    thread_id = _claim(conn, user, thread_id, message, "analytics")
+    with as_tenant(conn, user["tenant_id"]):
+        thread = _thread(conn, user, thread_id, "analytics")
+        company = conn.execute("SELECT name FROM tenants").fetchone()["name"]
+    tools, trace, calls = analytics.AnalyticsTools(conn, user), [], []
+    history = list(thread["history"])
+    failed = False
+    try:
+        text = reply(client, tools, analytics.system_prompt(company, user, today), history, message, trace, calls)
+    except Exception as e:
+        log.exception("Agent analitik gagal setelah %d tool: %s", len(trace), type(e).__name__)
+        text, failed = ANALYTICS_FALLBACK, True
+    _record_calls(conn, user, calls, "analytics")
+
+    answer: dict = {"role": "assistant", "text": text}
+    if tools.results and not failed:
+        answer["results"] = tools.results[-3:]  # query terakhir biasanya yang dipakai untuk menjawab
+    messages = list(thread["messages"]) + [{"role": "user", "text": message}, answer]
+    with as_tenant(conn, user["tenant_id"]):
+        conn.execute(
+            "UPDATE chat_threads SET messages = %s, history = %s, busy_until = NULL, updated_at = now() "
+            "WHERE id = %s AND user_id = %s",
+            (Jsonb(messages), Jsonb(_trim(history) if not failed else thread["history"]), thread_id, user["id"]),
+        )
+        row = _thread(conn, user, thread_id, "analytics")
+    return {**_thread_json(row), "trace": [t["tool"] for t in trace]}

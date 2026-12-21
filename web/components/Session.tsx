@@ -21,6 +21,7 @@ const NAV = [
   { href: "/asisten", label: "Asisten", permission: "quote" },
   { href: "/penawaran", label: "Penawaran", permission: "quote" },
   { href: "/persetujuan", label: "Persetujuan", permission: "approve" },
+  { href: "/analitik", label: "Analitik", permission: "analytics" },
   { href: "/produk", label: "Produk", permission: null },
   { href: "/pelanggan", label: "Pelanggan", permission: null },
   { href: "/tim", label: "Tim", permission: "view_team" },

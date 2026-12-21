@@ -11,6 +11,7 @@ dependencies = [
     "httpx==0.29.0",
     "psycopg[binary]>=3.2,<4",
     "fpdf2==2.9.0",
+    "sqlglot==30.41.0",
 ]
 
 [tool.vercel]

@@ -166,7 +166,7 @@ export function ProposalCard({ proposal, current, approver, busy, onConfirm }: {
 
 /* ---------------------------------------------------------------- indikator mengetik */
 
-export function Thinking() {
+export function Thinking({ label = "Menyusun penawaran…" }: { label?: string }) {
   return (
     <div className="flex items-center gap-3 text-sm text-slate-500" role="status">
       <span className="flex gap-1" aria-hidden>
@@ -174,7 +174,7 @@ export function Thinking() {
           <span key={i} className="h-2 w-2 animate-bounce rounded-full bg-brand-600/70" style={{ animationDelay: `${i * 140}ms` }} />
         ))}
       </span>
-      Menyusun penawaran…
+      {label}
     </div>
   );
 }

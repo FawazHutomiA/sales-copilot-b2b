@@ -197,7 +197,7 @@ export type ChatProposal = Preview & {
 
 export type ChatMessage =
   | { role: "user"; text: string }
-  | { role: "assistant"; text: string; proposal?: ChatProposal }
+  | { role: "assistant"; text: string; proposal?: ChatProposal; results?: AnalyticsResult[] }
   | { role: "event"; text: string; quote?: { id: number; number: string } };
 
 export type ChatThread = {
@@ -209,3 +209,23 @@ export type ChatThread = {
 };
 
 export type ChatThreadSummary = { id: number; title: string; updated_at: string };
+
+/** Hasil satu query analitik yang ditampilkan sebagai tabel dan grafik. */
+export type AnalyticsResult = {
+  title: string;
+  sql: string;
+  columns: string[];
+  rows: (string | number | null)[][];
+  row_count: number;
+  chart: { type: "bar" | "line"; x: string; y: string } | null;
+};
+
+export type Dashboard = {
+  month: string | null;
+  pipeline: Partial<Record<QuoteSummary["status"], { count: number; total: number }>>;
+  kpi?: { revenue: number; revenue_previous: number; margin_pct: number | null; invoices: number; target: number | null; target_pct: number | null };
+  monthly?: { month: string; revenue: number; margin: number }[];
+  regions?: { region: string; revenue: number }[];
+  sales?: { name: string; actual: number; target: number | null }[];
+  top_products?: { name: string; category: string; qty: number; unit: string; revenue: number }[];
+};

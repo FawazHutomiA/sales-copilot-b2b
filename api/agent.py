@@ -122,7 +122,7 @@ def reply(client, tools, system: str, history: list, message: str, trace: list, 
                 model=MODEL,
                 system_instruction=system,
                 input=pending,
-                tools=TOOL_DECLARATIONS,
+                tools=getattr(tools, "declarations", TOOL_DECLARATIONS),
                 store=False,
             )
         except Exception:

@@ -13,11 +13,13 @@ from fastapi.responses import JSONResponse, Response as RawResponse
 from pydantic import BaseModel
 
 import agent
+import analytics
 import auth
 import catalog
 import chat
 import pdf
 import quotes
+import sales_data
 import workflow
 from db import as_tenant, connect, database_url
 
@@ -366,6 +368,23 @@ def public_quote_pdf(token: str, download: bool = False, conn=Depends(database))
     return _pdf_response(workflow.public_quote(conn, token, count_view=False), inline=not download)
 
 
+# ---------------------------------------------------------------- data penjualan dan analitik
+
+@app.post("/api/invoices/import")
+def import_invoices(body: CsvUpload, user=Depends(current_user), conn=Depends(database)):
+    return sales_data.import_invoices(conn, user, body.csv)
+
+
+@app.post("/api/targets/import")
+def import_targets(body: CsvUpload, user=Depends(current_user), conn=Depends(database)):
+    return sales_data.import_targets(conn, user, body.csv)
+
+
+@app.get("/api/analytics/dashboard")
+def analytics_dashboard(user=Depends(current_user), conn=Depends(database)):
+    return analytics.dashboard(conn, user)
+
+
 # ---------------------------------------------------------------- asisten penawaran
 
 _model_client = None
@@ -406,3 +425,27 @@ def chat_send(body: ChatMessage, user=Depends(current_user), conn=Depends(databa
 @app.post("/api/chat/threads/{thread_id}/confirm")
 def chat_confirm(thread_id: int, body: ConfirmProposal, user=Depends(current_user), conn=Depends(database)):
     return chat.confirm(conn, user, thread_id, body.proposal_id)
+
+
+# ---------------------------------------------------------------- analitik chat
+
+@app.get("/api/analytics/threads")
+def analytics_threads(user=Depends(current_user), conn=Depends(database)):
+    return {"threads": chat.list_threads(conn, user, "analytics")}
+
+
+@app.get("/api/analytics/threads/{thread_id}")
+def analytics_thread(thread_id: int, user=Depends(current_user), conn=Depends(database)):
+    return chat.get_thread(conn, user, thread_id, "analytics")
+
+
+@app.delete("/api/analytics/threads/{thread_id}")
+def delete_analytics_thread(thread_id: int, user=Depends(current_user), conn=Depends(database)):
+    chat.delete_thread(conn, user, thread_id, "analytics")
+    return {"ok": True}
+
+
+@app.post("/api/analytics/ask")
+def analytics_ask(body: ChatMessage, user=Depends(current_user), conn=Depends(database),
+                  client=Depends(model_client)):
+    return chat.ask(conn, client, user, body.thread_id, body.message)
