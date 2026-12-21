@@ -56,7 +56,7 @@ export default function QuotesPage() {
                   <td className="px-4 py-2.5 text-right font-medium tabular-nums">{rupiah(q.total)}</td>
                   <td className="space-x-2 px-4 py-2.5">
                     <StatusBadge status={q.status} />
-                    {q.needs_approval && <CheckBadge status="approval" />}
+                    {q.needs_approval && q.status === "draft" && <CheckBadge status="approval" />}
                   </td>
                 </tr>
               ))}

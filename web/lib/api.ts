@@ -122,10 +122,55 @@ export type QuoteSummary = {
   discount_total: number;
   total: number;
   created_at: string;
+  submitted_at: string | null;
+  submit_note: string;
+  decided_at: string | null;
+  decided_by: string | null;
+  decision_note: string;
+  sent_at: string | null;
+  viewed_at: string | null;
+  share_path?: string;
   can_edit: boolean;
+  can_delete: boolean;
+  can_submit: boolean;
+  can_decide: boolean;
+  can_share: boolean;
 };
 
-export type Quote = QuoteSummary & { lines: PricedLine[]; margin_pct?: number };
+export type QuoteEvent = {
+  action: "quote.created" | "quote.updated" | "quote.revised" | "quote.submitted" | "quote.finalized"
+    | "quote.approved" | "quote.rejected" | "quote.shared" | "quote.viewed";
+  user: string | null;
+  at: string;
+  note: string;
+  changes: { position: number; product: string; from: number; to: number }[];
+};
+
+export type Quote = QuoteSummary & { lines: (PricedLine & { position: number })[]; margin_pct?: number; history: QuoteEvent[] };
+
+export type ApprovalItem = QuoteSummary & {
+  margin_pct: number | null;
+  max_discount_pct: number;
+  line_count: number;
+  customer_history: { invoices: number; total: number; last_invoice: string | null };
+};
+
+/** Penawaran seperti yang dilihat pelanggan lewat link. */
+export type PublicQuote = {
+  company: string;
+  number: string;
+  status: "sent" | "expired";
+  valid_until: string;
+  approved_at: string | null;
+  customer: { name: string; city: string | null };
+  sales: { name: string; email: string };
+  note: string;
+  gross_total: number;
+  discount_total: number;
+  total: number;
+  lines: Pick<PricedLine, "sku" | "name" | "unit" | "unit_content" | "qty" | "base_price" | "tier_name"
+    | "tier_discount_pct" | "extra_discount_pct" | "unit_price" | "line_total">[];
+};
 
 const rupiahFormat = new Intl.NumberFormat("id-ID");
 export const rupiah = (value: number) => `Rp${rupiahFormat.format(value)}`;

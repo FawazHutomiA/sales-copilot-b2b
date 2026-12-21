@@ -102,6 +102,25 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(rejected.status_code, 400)
         self.assertEqual(client.delete(f"/api/quotes/{quote['id']}", headers=HEADERS).json(), {"ok": True})
 
+        # Finalkan, bagikan, lalu buka link dan PDF tanpa login.
+        quote = client.post("/api/quotes", headers=HEADERS, json=body).json()
+        self.assertEqual(client.get(f"/api/quotes/{quote['id']}/pdf").status_code, 409)  # belum disetujui
+        self.assertEqual(client.post(f"/api/quotes/{quote['id']}/submit", json={}).status_code, 403)  # tanpa header CSRF
+        self.assertEqual(client.post(f"/api/quotes/{quote['id']}/submit", headers=HEADERS, json={}).json()["status"], "approved")
+        document = client.get(f"/api/quotes/{quote['id']}/pdf")
+        self.assertEqual(document.headers["content-type"], "application/pdf")
+        self.assertIn("attachment", document.headers["content-disposition"])
+        share_path = client.post(f"/api/quotes/{quote['id']}/share", headers=HEADERS).json()["share_path"]
+        token = share_path.removeprefix("/p/")
+        guest = TestClient(client.app)
+        self.assertEqual(guest.get(f"/api/quotes/{quote['id']}/pdf").status_code, 401)
+        self.assertEqual(guest.get(f"/api/public/quotes/{token}").json()["total"], 970_000)
+        public_pdf = guest.get(f"/api/public/quotes/{token}/pdf")
+        self.assertEqual((public_pdf.status_code, public_pdf.content[:4]), (200, b"%PDF"))
+        self.assertIn("inline", public_pdf.headers["content-disposition"])
+        self.assertEqual(guest.get("/api/public/quotes/bukan-token/pdf").status_code, 404)
+        self.assertEqual(client.get("/api/approvals/count").json(), {"count": 0})
+
 
 if __name__ == "__main__":
     unittest.main()

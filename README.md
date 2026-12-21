@@ -4,11 +4,11 @@ SaaS sales copilot AI untuk distributor B2B. Setiap perusahaan (tenant) punya ka
 tingkat harga, aturan diskon, dan timnya sendiri. Sales menyusun penawaran lewat chat, diskon besar
 disetujui manajer, dan manajer bertanya angka penjualan dalam bahasa sehari-hari.
 
-**Status: F2 (agent penawaran).** Sudah ada: tenant, akun dan peran, undangan, isolasi data
+**Status: F3 (persetujuan dan PDF).** Sudah ada: tenant, akun dan peran, undangan, isolasi data
 dengan PostgreSQL Row-Level Security, view analitik, import CSV produk dan pelanggan, mesin harga
-(tingkat harga, diskon tambahan, batas margin), draf penawaran, dan asisten penawaran berbasis
-Gemini. Tidak ada data demo: database hanya berisi perusahaan yang mendaftar. Persetujuan, PDF, dan
-analitik chat menyusul.
+(tingkat harga, diskon tambahan, batas margin), draf penawaran, asisten penawaran berbasis Gemini,
+alur persetujuan diskon dengan jejak audit, PDF, dan link penawaran untuk pelanggan. Tidak ada data
+demo: database hanya berisi perusahaan yang mendaftar. Analitik chat menyusul.
 
 ## Aturan harga
 
@@ -20,8 +20,33 @@ Setiap baris penawaran dihitung oleh `api/pricing.py`, satu-satunya tempat angka
    persetujuan manajer jika dibuat sales; di atas itu ditolak.
 4. Harga akhir di bawah harga pokok + margin minimum (5%) selalu ditolak.
 
-Baris yang ditolak membuat penawaran tidak bisa disimpan. Sales tidak melihat harga pokok dan margin,
-hanya pelanggannya sendiri, dan hanya penawarannya sendiri.
+Baris yang ditolak membuat penawaran tidak bisa disimpan. Sales tidak melihat harga pokok, margin,
+atau harga terendah yang diizinkan (angka itu bisa dipakai menebak harga pokok), hanya pelanggannya
+sendiri, dan hanya penawarannya sendiri.
+
+## Persetujuan dan pengiriman
+
+```
+draf ──ajukan──► menunggu persetujuan ──setujui──► disetujui ──buat link──► terkirim
+  │                     └──tolak (alasan wajib)──► ditolak ──revisi──► draf
+  └──ajukan (semua diskon dalam wewenang)──► disetujui
+disetujui/terkirim yang lewat masa berlaku ──► kedaluwarsa
+```
+
+- Sales mengajukan draf. Jika ada diskon di atas batas sales, alasan wajib diisi dan penawaran masuk
+  antrian **Persetujuan**; jika tidak, langsung disetujui. Owner dan manajer selalu langsung.
+- Antrian menampilkan bahan keputusan: alasan sales, margin, diskon tertinggi, dan belanja pelanggan
+  12 bulan terakhir. Menu menampilkan jumlah yang menunggu.
+- Manajer boleh mengubah diskon per baris sebelum menyetujui. Harga dihitung ulang dengan mesin dan
+  batas yang sama (batas manajer, margin minimum); perubahan dicatat dari-ke di riwayat.
+- Masa berlaku dihitung sejak disetujui. Penawaran yang lewat masa berlaku otomatis menjadi
+  kedaluwarsa saat dibaca, tanpa tugas terjadwal.
+- Link pelanggan memakai token acak 32 byte, tanpa login. Halaman dan PDF hanya berisi data untuk
+  pelanggan (tanpa harga pokok, margin, status cek, atau catatan internal). Pembukaan pertama
+  dicatat.
+- Setiap langkah (dibuat, diubah, diajukan, disetujui, ditolak, direvisi, dibagikan, dibuka) masuk
+  `audit_log` dan tampil sebagai riwayat di halaman penawaran.
+- PDF dibuat di server dengan fpdf2 dari data tersimpan, diberi tanda air "SIMULASI".
 
 ## Asisten penawaran
 
@@ -58,7 +83,9 @@ belum dikonfigurasi; fitur lain tetap jalan.
 | `api/auth.py` | Daftar perusahaan, login, sesi, undangan, tim |
 | `api/pricing.py` | Mesin harga: tingkat, diskon, batas margin (tanpa database) |
 | `api/catalog.py` | Daftar dan import CSV produk serta pelanggan |
-| `api/quotes.py` | Draf penawaran: hitung, simpan, ubah, hapus, nomor PN-YYMM-0001 |
+| `api/quotes.py` | Draf penawaran: hitung, simpan, ubah, hapus, nomor PN-YYMM-0001, kedaluwarsa |
+| `api/workflow.py` | Ajukan, setujui (ubah diskon), tolak, bagikan, antrian, link pelanggan, audit |
+| `api/pdf.py` | PDF penawaran (fpdf2) |
 | `api/agent.py` | Prompt dari konfigurasi tenant dan agent loop Gemini |
 | `api/agent_tools.py` | Tool agent: cari pelanggan/produk, hitung penawaran, status |
 | `api/chat.py` | Percakapan, usulan dan Konfirmasi, kunci per percakapan, pencatatan pemakaian |
@@ -127,16 +154,17 @@ cd api && .venv/bin/python -m unittest -v
 |---|---|
 | `test_isolation.py` | Setiap tabel hanya menampilkan tenant sendiri, tanpa tenant hasilnya kosong, tidak bisa menulis ke tenant lain, foreign key lintas tenant ditolak, role aplikasi dan analitik tidak bisa membaca rahasia atau tabel |
 | `test_auth.py` | Daftar, login, batas gagal login, sesi, undangan sekali pakai, tim, nonaktifkan anggota |
-| `test_api.py` | Header CSRF, cookie sesi, alur HTTP, dua tenant tidak saling melihat |
+| `test_api.py` | Header CSRF, cookie sesi, alur HTTP, dua tenant tidak saling melihat, link dan PDF pelanggan tanpa login |
 | `test_pricing.py` | Tingkat harga, diskon bertingkat, batas margin, pembulatan (tanpa database) |
 | `test_catalog.py` | Import CSV (titik koma, format rupiah, semua-atau-tidak), harga pokok tersembunyi dari sales |
 | `test_quotes.py` | Persetujuan per peran, aturan yang menolak simpan, nomor, akses sales, ubah dan hapus draf |
+| `test_workflow.py` | Ajukan (alasan wajib), langsung disetujui dalam wewenang, antrian, setujui dengan ubah diskon (aturan tetap berlaku), tolak dan revisi, peran, link pelanggan tanpa data internal, kedaluwarsa, PDF, harga terendah tersembunyi dari sales |
 | `test_agent.py` | Agent dengan model palsu: tool, usulan dan Konfirmasi, usulan lama ditolak, harga pokok tidak masuk model, percakapan pribadi, kegagalan model, kunci percakapan, HTTP |
 | `test_fixtures.py` | Data uji: akun, 12 bulan data dan target, total faktur cocok, pembuatan ulang yang aman |
 
 ## Tahapan
 
 F0 fondasi (selesai) · F1 inti penawaran tanpa AI dan import CSV (selesai) · F2 agent penawaran
-(selesai) · F3 persetujuan dan PDF · F4 analitik text-to-SQL dan dashboard · F5 onboarding, aturan,
+(selesai) · F3 persetujuan dan PDF (selesai) · F4 analitik text-to-SQL dan dashboard · F5 onboarding, aturan,
 dan kamus istilah · F6 pemakaian LLM dan kuota per
 tenant · F7 evals · F8 deploy dan dokumentasi · F9 MCP (opsional).

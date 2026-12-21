@@ -9,14 +9,16 @@ import os
 from contextlib import asynccontextmanager
 
 from fastapi import Cookie, Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response as RawResponse
 from pydantic import BaseModel
 
 import agent
 import auth
 import catalog
 import chat
+import pdf
 import quotes
+import workflow
 from db import as_tenant, connect, database_url
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -148,6 +150,16 @@ class ChatMessage(BaseModel):
 
 class ConfirmProposal(BaseModel):
     proposal_id: str
+
+
+class SubmitQuote(BaseModel):
+    note: str | None = None
+
+
+class Decision(BaseModel):
+    note: str | None = None
+    # {posisi baris: diskon baru}; hanya untuk persetujuan
+    discounts: dict[str, float] | None = None
 
 
 def _lines(body: QuoteBody) -> list[dict]:
@@ -297,6 +309,61 @@ def update_quote(quote_id: int, body: QuoteBody, user=Depends(current_user), con
 def delete_quote(quote_id: int, user=Depends(current_user), conn=Depends(database)):
     quotes.delete(conn, user, quote_id)
     return {"ok": True}
+
+
+@app.post("/api/quotes/{quote_id}/submit")
+def submit_quote(quote_id: int, body: SubmitQuote, user=Depends(current_user), conn=Depends(database)):
+    return workflow.submit(conn, user, quote_id, body.note)
+
+
+@app.post("/api/quotes/{quote_id}/approve")
+def approve_quote(quote_id: int, body: Decision, user=Depends(current_user), conn=Depends(database)):
+    return workflow.approve(conn, user, quote_id, body.discounts, body.note)
+
+
+@app.post("/api/quotes/{quote_id}/reject")
+def reject_quote(quote_id: int, body: Decision, user=Depends(current_user), conn=Depends(database)):
+    return workflow.reject(conn, user, quote_id, body.note)
+
+
+@app.post("/api/quotes/{quote_id}/share")
+def share_quote(quote_id: int, user=Depends(current_user), conn=Depends(database)):
+    return workflow.share(conn, user, quote_id)
+
+
+@app.get("/api/approvals")
+def approvals(user=Depends(current_user), conn=Depends(database)):
+    return {"quotes": workflow.queue(conn, user)}
+
+
+@app.get("/api/approvals/count")
+def approvals_count(user=Depends(current_user), conn=Depends(database)):
+    return {"count": workflow.pending_count(conn, user)}
+
+
+def _pdf_response(quote: dict, inline: bool) -> RawResponse:
+    filename = f"{quote['number']}.pdf"
+    return RawResponse(
+        pdf.render(quote), media_type="application/pdf",
+        headers={"Content-Disposition": f'{"inline" if inline else "attachment"}; filename="{filename}"',
+                 "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex"},
+    )
+
+
+@app.get("/api/quotes/{quote_id}/pdf")
+def quote_pdf(quote_id: int, user=Depends(current_user), conn=Depends(database)):
+    return _pdf_response(workflow.internal_pdf_data(conn, user, quote_id), inline=False)
+
+
+# Link pelanggan: tanpa login. Token acak 43 karakter adalah satu-satunya kunci.
+@app.get("/api/public/quotes/{token}")
+def public_quote(token: str, conn=Depends(database)):
+    return workflow.public_quote(conn, token)
+
+
+@app.get("/api/public/quotes/{token}/pdf")
+def public_quote_pdf(token: str, download: bool = False, conn=Depends(database)):
+    return _pdf_response(workflow.public_quote(conn, token, count_view=False), inline=not download)
 
 
 # ---------------------------------------------------------------- asisten penawaran

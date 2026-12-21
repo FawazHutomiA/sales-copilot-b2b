@@ -20,6 +20,7 @@ const NAV = [
   { href: "/", label: "Beranda", permission: null },
   { href: "/asisten", label: "Asisten", permission: "quote" },
   { href: "/penawaran", label: "Penawaran", permission: "quote" },
+  { href: "/persetujuan", label: "Persetujuan", permission: "approve" },
   { href: "/produk", label: "Produk", permission: null },
   { href: "/pelanggan", label: "Pelanggan", permission: null },
   { href: "/tim", label: "Tim", permission: "view_team" },
@@ -31,12 +32,19 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState("");
+  const [pending, setPending] = useState(0);
 
   useEffect(() => {
     api<Me>("/api/me")
       .then(setMe)
       .catch((e: ApiError) => (e.status === 401 ? router.replace("/masuk") : setError(e.message)));
   }, [router]);
+
+  // Jumlah antrian persetujuan; dimuat ulang setiap pindah halaman supaya angka di menu tetap segar.
+  useEffect(() => {
+    if (!me?.permissions.includes("approve")) return;
+    api<{ count: number }>("/api/approvals/count").then((d) => setPending(d.count)).catch(() => null);
+  }, [me, pathname]);
 
   async function logout() {
     await api("/api/auth/logout", "POST").catch(() => null);
@@ -57,6 +65,9 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Link key={n.href} href={n.href}
                 className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${(n.href === "/" ? pathname === "/" : pathname.startsWith(n.href)) ? "bg-brand-50 text-brand-800" : "text-slate-600 hover:bg-slate-50"}`}>
                 {n.label}
+                {n.href === "/persetujuan" && pending > 0 && (
+                  <span className="ml-1.5 rounded-full bg-amber-500 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-white tabular-nums">{pending}</span>
+                )}
               </Link>
             ))}
           </nav>
