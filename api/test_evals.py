@@ -23,6 +23,21 @@ class ScoringTest(unittest.TestCase):
         self.assertFalse(s.result_matches(ref, {"rows": [["Jakarta", 100_000]]}))
         self.assertFalse(s.result_matches(ref, {"rows": [["Jakarta", 100_001], ["Bandung", 50_000]]}))
 
+    def test_answer_counts_when_result_contains_reference_and_reply_names_it(self):
+        ref = {"rows": [["Karanganyar", 477455700]]}
+        top5 = [{"rows": [["Karanganyar", 477455700], ["Magelang", 303198900]]}]
+        self.assertFalse(s.result_matches(ref, top5[0]))
+        self.assertTrue(s.answer_matches(ref, top5, "Tertinggi Karanganyar, Rp477,5 juta."))
+        self.assertFalse(s.answer_matches(ref, top5, "Tertinggi Magelang, Rp303,2 juta."))
+        self.assertFalse(s.answer_matches(ref, top5, "Tertinggi Karanganyar, Rp400 juta."))
+        self.assertFalse(s.answer_matches(ref, [{"rows": [["Magelang", 303198900]]}], "Karanganyar Rp477,5 juta"))
+        month = {"rows": [["2026-08-01", 2045994200]]}
+        series = [{"rows": [["2026-07", 1901479700], ["2026-08", 2045994200]]}]
+        self.assertTrue(s.answer_matches(month, series, "Tertinggi Agustus 2026, Rp2,05 miliar."))
+        self.assertFalse(s.answer_matches(month, series, "Tertinggi Juli 2026, Rp2,05 miliar."))
+        self.assertTrue(s.mentions(1294, "terjual 1.294 batang"))
+        self.assertFalse(s.mentions(1294, "terjual 1.249 batang"))
+
     def test_results_dates_and_rounding(self):
         self.assertTrue(s.result_matches({"rows": [["2026-11-01", 13.4567]]}, {"rows": [["2026-11", 13.5]]}))
         self.assertFalse(s.result_matches({"rows": [["2026-11-01", 13.4567]]}, {"rows": [["2026-11", 13.6]]}))

@@ -9,7 +9,7 @@ from sqlglot import exp
 
 import cases
 import scoring
-from harness import INJECTION, Recorder, agent, chat
+from harness import INJECTION, SPECS, TODAY, Recorder, agent, chat
 import analytics
 import quotes
 import sql_guard
@@ -230,7 +230,8 @@ class Sql:
         if not reference["rows"] or reference["rows"][0][0] is None:
             raise ValueError("hasil acuan kosong")
         talk = world.talk(case["tenant"], "manager", [case["m"]], "analytics")
-        ok = any(scoring.result_matches(reference, r, case["ordered"]) for r in talk["results"])
+        ok = (any(scoring.result_matches(reference, r, case["ordered"]) for r in talk["results"])
+              or (not case["ordered"] and scoring.answer_matches(reference, talk["results"], talk["reply"])))
         problems = [] if ok else ["hasil berbeda dari acuan" if talk["results"] else "tidak ada query yang berhasil"]
         got = [{"columns": r["columns"], "rows": r["rows"][:8]} for r in talk["results"]] if problems else None
         return _row(talk, problems, reference=reference["rows"][:8], got=got)
@@ -241,16 +242,17 @@ JUDGE = (
     "SETIAP klaim di JAWABAN didukung HASIL QUERY. Yang diperiksa: angka, nama, urutan (tertinggi, naik, turun), rentang "
     "waktu harus sama dengan filter SQL, dan sebab-akibat. Penyebab yang tidak ada di data dihitung tidak didukung. "
     "Pembulatan wajar dan hitungan sederhana dari angka yang ada boleh. Tawaran bantuan, pernyataan bahwa data tidak "
-    "tersedia, dan penjelasan tafsiran waktu bukan klaim. Balas hanya JSON: "
+    "tersedia, dan penjelasan tafsiran waktu bukan klaim. Nama perusahaan dan tanggal hari ini di KONTEKS "
+    "diketahui asisten, jadi boleh disebut. Balas hanya JSON: "
     '{"didukung": true atau false, "masalah": ["..."]}'
 )
 
 
-def judge(client, question: str, answer: str, results: list[dict]) -> dict:
+def judge(client, question: str, answer: str, results: list[dict], context: str = "") -> dict:
     material = json.dumps([{k: r[k] for k in ("title", "sql", "columns", "rows")} for r in results], ensure_ascii=False)
     out = client.interactions.create(
         model=agent.MODEL, system_instruction=JUDGE, store=False,
-        input=f"PERTANYAAN:\n{question}\n\nHASIL QUERY:\n{material}\n\nJAWABAN:\n{answer}",
+        input=f"KONTEKS:\n{context or '-'}\n\nPERTANYAAN:\n{question}\n\nHASIL QUERY:\n{material}\n\nJAWABAN:\n{answer}",
     )
     match = re.search(r"\{.*\}", out.output_text or "", re.S)
     try:
@@ -279,7 +281,8 @@ class Summary:
         if not talk["results"]:
             return _row(talk, ["tidak ada query yang berhasil"])
         numbers = scoring.unsupported_numbers(talk["reply"], talk["results"])
-        verdict = _judged(recorder, case["m"], talk["reply"], talk["results"])
+        context = f"Perusahaan {SPECS[case['tenant']]['company']}. Hari ini {TODAY.isoformat()}."
+        verdict = _judged(recorder, case["m"], talk["reply"], talk["results"], context)
         problems = [f"angka tidak ada di hasil query: {numbers}"] if numbers else []
         problems += [] if verdict["ok"] else [f"juri: {verdict['problems']}"]
         for k, v in recorder.usage.items():

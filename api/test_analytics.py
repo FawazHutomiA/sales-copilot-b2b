@@ -103,6 +103,12 @@ class AnalyticsTest(unittest.TestCase):
 
     # ------------------------------------------------------------ keamanan eksekusi
 
+    def test_like_with_percent_wildcards(self):
+        """Tanpa parameter, % di LIKE tidak boleh dibaca psycopg sebagai penanda parameter."""
+        result = self.sql(self.manager, "SELECT DISTINCT produk FROM sales_lines WHERE produk ILIKE '%semen%'")
+        self.assertNotIn("error", result)
+        self.assertEqual(result["rows"], [["Semen 50 kg"]])
+
     def test_only_own_tenant_rows_even_without_filter(self):
         for view in ("sales_lines", "invoices", "products", "customers", "sales_targets", "quotes"):
             result = self.sql(self.manager, f"SELECT * FROM {view}")

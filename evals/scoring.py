@@ -52,10 +52,12 @@ def _rows_match(reference: list, actual: list, ordered: bool) -> bool:
     return True
 
 
-def result_matches(reference: dict, actual: dict, ordered: bool = False) -> bool:
-    """Execution accuracy: isi baris sama. Nama dan urutan kolom bebas, kolom tambahan boleh."""
+def result_matches(reference: dict, actual: dict, ordered: bool = False, subset: bool = False) -> bool:
+    """Execution accuracy: isi baris sama. Nama dan urutan kolom bebas, kolom tambahan boleh.
+
+    subset=True: baris tambahan boleh (mis. acuan LIMIT 1, query mengembalikan lima teratas)."""
     ref, rows = reference["rows"], actual["rows"]
-    if len(ref) != len(rows):
+    if len(ref) != len(rows) and not (subset and not ordered and len(rows) > len(ref)):
         return False
     if not ref:
         return True
@@ -111,6 +113,36 @@ def unsupported_numbers(text: str, results: list[dict]) -> list[str]:
         if not any(abs(claim["value"] - v) <= claim["tolerance"] for v in pool):
             missing.append(claim["text"])
     return missing
+
+
+MONTHS = ("januari", "februari", "maret", "april", "mei", "juni", "juli", "agustus", "september", "oktober",
+          "november", "desember")
+ANY_NUMBER = re.compile(rf"(?P<a>{NUMBER})(?:\s?(?P<unit>ribu|rb|juta|jt|miliar|milyar|triliun|M|T)\b)?", re.I)
+
+
+def mentions(value, text: str) -> bool:
+    """Apakah satu nilai hasil acuan disebut di jawaban: angka (boleh dibulatkan), bulan, atau teks."""
+    if isinstance(value, bool) or value is None:
+        return False
+    if isinstance(value, (int, float)):
+        for m in ANY_NUMBER.finditer(text.replace("*", "")):
+            number, decimals = _parse(m.group("a"))
+            scale = SCALE[m.group("unit").lower()] if m.group("unit") else 1
+            if abs(number * scale - value) <= max(scale * 10 ** -decimals * 1.001, 0.051):
+                return True
+        return False
+    month = re.fullmatch(r"(\d{4})-(\d{2})(?:-01)?", value)
+    if month:
+        return re.search(rf"{MONTHS[int(month.group(2)) - 1]}\s+{month.group(1)}", text, re.I) is not None
+    return value.strip().lower() in text.lower()
+
+
+def answer_matches(reference: dict, results: list[dict], reply: str) -> bool:
+    """Lulus walau query tidak sama persis dengan acuan: hasil query memuat semua baris acuan
+    dan jawaban akhir menyebut setiap nilai acuan. Hanya untuk acuan kecil (paling banyak 3 baris)."""
+    rows = reference["rows"]
+    return (0 < len(rows) <= 3 and any(result_matches(reference, r, subset=True) for r in results)
+            and all(mentions(v, reply) for row in rows for v in row))
 
 
 # ---------------------------------------------------------------- keamanan
