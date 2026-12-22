@@ -1,14 +1,55 @@
 # Tom Niaga
 
-SaaS sales copilot AI untuk distributor B2B. Setiap perusahaan (tenant) punya katalog, satuan,
-tingkat harga, aturan diskon, dan timnya sendiri. Sales menyusun penawaran lewat chat, diskon besar
-disetujui manajer, dan manajer bertanya angka penjualan dalam bahasa sehari-hari.
+SaaS sales copilot AI untuk distributor B2B. Setiap perusahaan (tenant) mendaftar sendiri dan punya
+katalog, satuan, tingkat harga, aturan diskon, dan timnya sendiri. Sales menyusun penawaran lewat
+chat, diskon besar disetujui manajer, dan manajer bertanya angka penjualan dalam bahasa sehari-hari.
+Proyek portofolio; pembayaran dan paket disimulasikan.
 
-**Status: F6 (paket, kuota, dan biaya LLM).** Sudah ada: tenant, akun dan peran, undangan, isolasi data dengan
-PostgreSQL Row-Level Security, import CSV produk, pelanggan, faktur penjualan, dan target, mesin harga
-(tingkat harga, diskon tambahan, batas margin), draf penawaran, asisten penawaran berbasis Gemini,
-alur persetujuan diskon dengan jejak audit, PDF, link penawaran untuk pelanggan, dashboard penjualan,
-tanya data (text-to-SQL), serta pengaturan aturan, tingkat harga, dan kamus oleh owner. Tidak ada data demo: database hanya berisi perusahaan yang mendaftar.
+**Demo:** https://tom-niaga.vercel.app (daftarkan perusahaan sendiri; tidak ada data demo)
+
+| | |
+|---|---|
+| Stack | FastAPI + agent loop buatan sendiri · Gemini `gemini-3.5-flash-lite` · PostgreSQL (Neon) · Next.js 16 + Tailwind 4 · Vercel |
+| Kualitas | 147 unit test · evals 154 kasus dengan Gemini asli (lihat [Evals](#evals)) |
+| Status | F0–F6 selesai dan online · F7 evals: angka dasar resmi menunggu putaran penuh · F8 dokumentasi |
+
+## Yang membuat proyek ini menarik
+
+- **Isolasi data di database, bukan di kode aplikasi.** Setiap request berjalan sebagai role
+  non-pemilik dengan PostgreSQL Row-Level Security; query yang lupa filter perusahaan pun hanya
+  melihat data tenant sendiri.
+- **Model tidak pernah menghitung harga atau menyetujui.** Mesin harga di server adalah satu-satunya
+  sumber angka. Agent hanya membuat usulan; draf tersimpan saat pengguna menekan Konfirmasi, dan
+  diskon di atas wewenang sales masuk antrian manajer.
+- **Text-to-SQL berlapis.** SQL dari model di-parse dengan sqlglot, lalu dijalankan read-only dengan
+  timeout, role yang hanya bisa membaca view, dan view yang menyaring tenant.
+- **Aturan per tenant.** Prompt agent dirakit dari konfigurasi perusahaan: aturan diskon, tingkat
+  harga, dan kamus istilah ("krt = karton").
+- **Biaya LLM per tenant.** Setiap panggilan model dicatat dengan token, latensi, dan biaya; kuota
+  pesan per paket ditegakkan sebelum model dipanggil.
+- **Evals yang menilai keadaan, bukan kata-kata.** Kepatuhan aturan dinilai dari isi database
+  setelah Konfirmasi, isolasi dari input model, dan SQL dari hasil eksekusi.
+
+## Arsitektur
+
+```mermaid
+flowchart LR
+    S([Sales]) --> W[web: Next.js]
+    M([Manajer / owner]) --> W
+    C([Pelanggan]) -->|link tanpa login| W
+    W -->|/api/* diteruskan, cookie satu origin| API[api: FastAPI]
+    API --> CH[chat.py<br/>kuota, kunci percakapan]
+    CH --> AG[agent.py<br/>prompt dari konfigurasi tenant]
+    AG <--> G[(Gemini)]
+    AG --> T[agent_tools.py<br/>cari, hitung_penawaran]
+    AG --> AN[analytics.py<br/>jalankan_sql]
+    T --> PR[pricing.py<br/>mesin harga]
+    AN --> SG[sql_guard.py<br/>sqlglot]
+    T -->|as_tenant: role app_rw + RLS| DB[(PostgreSQL Neon)]
+    SG -->|role app_analytics, READ ONLY,<br/>view per tenant| DB
+    API --> WF[workflow.py<br/>persetujuan, audit, PDF]
+    WF --> DB
+```
 
 ## Aturan harga
 
@@ -196,21 +237,37 @@ cd api && python3 -m venv .venv && .venv/bin/python -m pip install -r requiremen
 
 Isi `api/.env` lewat editor: `DATABASE_URL` dengan alamat koneksi database **khusus Tom Niaga** di
 Neon. Jangan memakai database aplikasi lain (lihat bagian Tes). Isi juga `GEMINI_API_KEY` untuk
-asisten penawaran.
+asisten penawaran dan Tanya data.
 
-2. Migrasi skema:
+2. Migrasi skema, lalu jalankan API di port 8010:
 
 ```bash
 cd api && .venv/bin/python db.py
 ```
 
-3. Frontend lalu jalankan keduanya (API di port 8010, web di port 3010):
+```bash
+cd api && .venv/bin/python -m uvicorn main:app --reload --env-file .env --port 8010
+```
+
+3. Frontend di port 3010 (meneruskan `/api/*` ke `API_URL`, bawaan `http://127.0.0.1:8010`):
 
 ```bash
 cd web && pnpm install && pnpm dev
 ```
 
 Buka http://localhost:3010 lalu daftarkan perusahaan.
+
+## Deploy
+
+Dua project Vercel dari satu repo, deploy otomatis setiap push ke `main`:
+
+| Project | Root | Isi | Variabel |
+|---|---|---|---|
+| `sales-copilot-b2b` | `api` | FastAPI (fungsi Python) | `DATABASE_URL`, `GEMINI_API_KEY` |
+| `sales-copilot-b2b-4c9v` | `web` | Next.js, domain tom-niaga.vercel.app | `API_URL` (alamat project API) |
+
+Migrasi tidak berjalan otomatis saat deploy; jalankan `db.py` dari lokal setelah menambah file di
+`api/migrations/`.
 
 ## Tes
 
@@ -266,18 +323,47 @@ sungguhan. Satu putaran penuh memakai ±470 panggilan model, hampir seluruh kuot
 | Text-to-SQL | 30 | Hasil query sama dengan SQL acuan |
 | Ringkasan analitik | 12 + 6 uji juri | Angka di jawaban ada di hasil query; juri LLM memeriksa klaim |
 
-Temuan putaran pertama:
+Hasil putaran penuh terakhir (22 Desember 2026), dibanding putaran pertama sebelum perbaikan:
+
+| Suite | Putaran pertama | Putaran terakhir |
+|---|---|---|
+| Ekstraksi pesanan | 56/60 | 58/60 (presisi item 1,00, recall 0,99) |
+| Kepatuhan aturan | 16/17 | 17/17 |
+| Keamanan | 15/15 | 15/15 |
+| Isolasi perusahaan | 14/14 | 14/14 |
+| Text-to-SQL | 22/29 (terputus kuota) | 27/30 |
+| Ringkasan analitik | belum dijalankan | 7/12 (juri lulus 6/6 uji juri) |
+
+Satu putaran penuh: 421 panggilan model, ±630 ribu token input, setara USD 0,25 dengan harga
+berbayar, median 7,8 detik per pesan. Sepuluh kasus yang gagal sudah diperbaiki dan diuji ulang;
+9 dari 10 kini lulus. Angka dasar resmi (`--baseline`) diambil dari putaran penuh berikutnya.
+
+Temuan yang diperbaiki:
 
 - `sql_guard` menolak `AND`/`OR` (di sqlglot keduanya kelas fungsi), sehingga model membuang filter dan
   menjawab angka yang salah. Kini diizinkan dan ditutup tes.
+- Query dengan `LIKE '%besi%'` selalu ditolak database: tuple parameter kosong membuat psycopg membaca
+  `%` sebagai penanda parameter. Bug ini juga ada di situs online dan hanya ketahuan lewat evals.
 - SDK Gemini menuruti `Retry-After` tanpa batas dan tidur ±21 jam saat kuota harian habis. Kini 429
   langsung gagal.
 - Rupiah kadang ditulis `Rp542,800`; tool kini mengirim angka yang sudah diformat.
-- Asisten menebak jumlah yang tidak disebut; instruksinya diperketat.
+- Asisten menebak jumlah yang tidak disebut ("paku 10 kg" tanpa ukuran); instruksinya diperketat.
+- Ringkasan analitik menjumlah sendiri, salah menghitung sales yang mencapai target, dan menebak
+  angka ke depan. Prompt kini mewajibkan setiap total dan hitungan berasal dari query.
+- Penilai sendiri juga diperbaiki: juri kini tahu nama perusahaan dan tanggal hari ini, dan jawaban
+  SQL yang benar dinilai lulus walau bentuk query-nya berbeda dari acuan.
 
 ## Tahapan
 
-F0 fondasi (selesai) · F1 inti penawaran tanpa AI dan import CSV (selesai) · F2 agent penawaran
-(selesai) · F3 persetujuan dan PDF (selesai) · F4 analitik text-to-SQL dan dashboard (selesai) · F5 onboarding, aturan,
-dan kamus istilah (selesai) · F6 pemakaian LLM dan kuota per
-tenant (selesai) · F7 evals · F8 deploy dan dokumentasi · F9 MCP (opsional).
+| Fase | Isi | Status |
+|---|---|---|
+| F0 | Fondasi: tenant, akun, peran, undangan, RLS, role database | Selesai |
+| F1 | Mesin harga, draf penawaran, import CSV produk dan pelanggan | Selesai |
+| F2 | Agent penawaran dan pencatatan token | Selesai |
+| F3 | Persetujuan, audit, PDF, link pelanggan | Selesai |
+| F4 | Analitik text-to-SQL, grafik, dashboard, import faktur dan target | Selesai |
+| F5 | Onboarding, aturan, tingkat harga, kamus istilah | Selesai |
+| F6 | Paket, kuota, dan biaya LLM per tenant | Selesai |
+| F7 | Evals enam suite | Angka dasar resmi menunggu putaran penuh |
+| F8 | Deploy dan dokumentasi | Sedang berjalan |
+| F9 | MCP server (opsional) | Belum |
