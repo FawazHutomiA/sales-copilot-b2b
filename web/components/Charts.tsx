@@ -160,13 +160,14 @@ export function BarList({ bars, format = rupiahShort, label }: { bars: Bar[]; fo
   return (
     <ul className="space-y-2" aria-label={label}>
       {bars.map((b, i) => (
-        <li key={`${b.label}-${i}`} className="relative grid grid-cols-[minmax(0,9rem)_1fr] items-center gap-3 text-sm"
+        <li key={`${b.label}-${i}`} className="relative grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:grid-cols-[minmax(0,9rem)_1fr] items-center gap-3 text-sm"
           tabIndex={0} onPointerEnter={() => setHover(i)} onPointerLeave={() => setHover(null)}
           onFocus={() => setHover(i)} onBlur={() => setHover(null)}>
           <span className="truncate text-slate-600">{b.label}</span>
-          <span className="flex items-center gap-2">
-            <span className="h-5 rounded-r-[4px] transition-opacity"
-              style={{ width: `${Math.max((Math.abs(b.value) / max) * 82, b.value ? 1 : 0)}%`, background: b.value < 0 ? "#dc2626" : SERIES, opacity: hover === null || hover === i ? 1 : 0.55 }} />
+          <span className="flex min-w-0 items-center gap-2">
+            {/* 5,5rem disisihkan untuk angka, supaya panjang batang selalu sebanding di layar sempit. */}
+            <span className="h-5 shrink-0 rounded-r-[4px] transition-opacity"
+              style={{ width: `calc((100% - 5.5rem) * ${Math.max(Math.abs(b.value) / max, b.value ? 0.01 : 0)})`, background: b.value < 0 ? "#dc2626" : SERIES, opacity: hover === null || hover === i ? 1 : 0.55 }} />
             <span className="shrink-0 text-xs font-medium tabular-nums text-ink">{format(b.value)}</span>
           </span>
           {hover === i && b.hint && (

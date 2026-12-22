@@ -62,7 +62,7 @@ function Ask() {
   }, [threadParam]);
 
   useEffect(() => {
-    bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    if (thread?.messages.length || pending) bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [thread?.messages.length, pending]);
 
   function open(id: number | null) {
@@ -112,8 +112,8 @@ function Ask() {
   const empty = messages.length === 0 && !loading;
 
   return (
-    <div className="grid h-[calc(100vh-12.5rem)] min-h-[520px] grid-cols-[15rem_minmax(0,1fr)] gap-4">
-      <aside className="flex min-h-0 flex-col rounded-2xl border border-slate-200 bg-white">
+    <div className="grid h-[calc(100vh-12.5rem)] min-h-[520px] grid-cols-1 grid-rows-[auto_minmax(0,1fr)] gap-4 md:grid-cols-[15rem_minmax(0,1fr)] md:grid-rows-1">
+      <aside className="flex max-h-44 min-h-0 flex-col md:max-h-none rounded-2xl border border-slate-200 bg-white">
         <div className="border-b border-slate-100 p-3">
           <button onClick={() => open(null)}
             className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 transition hover:border-brand-600 hover:bg-brand-50 hover:text-brand-800">
@@ -142,11 +142,11 @@ function Ask() {
         </nav>
       </aside>
 
-      <section className="flex min-h-0 flex-col rounded-2xl border border-slate-200 bg-white">
+      <section className="flex min-h-0 min-w-0 flex-col rounded-2xl border border-slate-200 bg-white">
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
           {loading && <div className="space-y-4"><Skeleton className="ml-auto h-10 w-2/3" /><Skeleton className="h-24 w-3/4" /></div>}
           {empty && (
-            <div className="mx-auto flex h-full max-w-xl flex-col items-center justify-center text-center">
+            <div className="mx-auto flex min-h-full max-w-xl flex-col items-center justify-center text-center">
               <span className="grid h-12 w-12 place-items-center rounded-2xl bg-brand-50 text-brand-700">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-6 w-6" aria-hidden>
                   <path d="M4 19h16M7 16V10M12 16V5M17 16v-4" strokeLinecap="round" />
@@ -237,7 +237,7 @@ function Ask() {
 
 function AskSkeleton() {
   return (
-    <div className="grid h-[calc(100vh-12.5rem)] grid-cols-[15rem_minmax(0,1fr)] gap-4" role="status" aria-label="Memuat analitik">
+    <div className="grid h-[calc(100vh-12.5rem)] grid-cols-1 grid-rows-[auto_minmax(0,1fr)] gap-4 md:grid-cols-[15rem_minmax(0,1fr)] md:grid-rows-1" role="status" aria-label="Memuat analitik">
       <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-8" />)}</div>
       <div className="rounded-2xl border border-slate-200 bg-white p-6"><Skeleton className="h-24 w-2/3" /></div>
     </div>

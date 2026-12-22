@@ -12,7 +12,7 @@ import re
 from psycopg.types.json import Jsonb
 
 from auth import AppError, allowed, normalize_email
-from db import as_tenant
+from db import as_tenant, refresh_stats
 
 MAX_CSV_BYTES = 2_000_000
 MAX_ROWS = 5000
@@ -189,6 +189,7 @@ def import_products(conn, user: dict, text: str) -> dict:
             ).fetchone()["inserted"]
             created, updated = created + inserted, updated + (not inserted)
         _audit(conn, user, "products.imported", {"created": created, "updated": updated})
+    refresh_stats(conn, "products", "categories")
     return {"created": created, "updated": updated}
 
 
@@ -266,6 +267,7 @@ def import_customers(conn, user: dict, text: str) -> dict:
                 )
                 created += 1
         _audit(conn, user, "customers.imported", {"created": created, "updated": updated})
+    refresh_stats(conn, "customers", "regions")
     return {"created": created, "updated": updated}
 
 

@@ -11,7 +11,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from auth import AppError, normalize_email
 from catalog import COLUMN_LABEL, _audit, _raise_if_errors, _require, _text, parse_money, read_csv
-from db import as_tenant
+from db import as_tenant, refresh_stats
 
 INVOICE_COLUMNS = {
     "number": ("nomor_faktur", "no_faktur", "faktur", "nomor"),
@@ -158,6 +158,7 @@ def import_invoices(conn, user: dict, text: str, today: date | None = None) -> d
                     [(user["tenant_id"], invoice_id, *line) for line in inv["lines"]],
                 )
         _audit(conn, user, "invoices.imported", {"created": created, "replaced": replaced, "rows": len(rows)})
+    refresh_stats(conn, "invoices", "invoice_lines")
     return {"created": created, "updated": replaced}
 
 
@@ -200,4 +201,5 @@ def import_targets(conn, user: dict, text: str) -> dict:
             created += 1 if row["inserted"] else 0
             updated += 0 if row["inserted"] else 1
         _audit(conn, user, "targets.imported", {"created": created, "updated": updated})
+    refresh_stats(conn, "sales_targets")
     return {"created": created, "updated": updated}

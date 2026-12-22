@@ -89,6 +89,14 @@ class AnalyticsTest(unittest.TestCase):
         with self.assertRaises(auth.AppError):
             sales_data.import_invoices(self.conn, self.sales, INVOICES, today=TODAY)
 
+    def test_import_refreshes_table_statistics(self):
+        """Statistik lama membuat query dashboard melewati batas waktu tepat setelah import besar."""
+        for table in ("products", "customers", "invoices", "invoice_lines", "sales_targets"):
+            row = self.conn.execute(
+                f"SELECT (SELECT reltuples FROM pg_class WHERE oid = '{table}'::regclass) AS known, "
+                f"(SELECT count(*) FROM {table}) AS actual").fetchone()
+            self.assertEqual(int(row["known"]), row["actual"], table)
+
     def test_targets(self):
         rows = self.sql(self.manager, "SELECT to_char(bulan, 'YYYY-MM'), target, realisasi FROM sales_targets WHERE bulan >= '2026-11-01' ORDER BY 1")
         self.assertEqual(rows["rows"], [["2026-11", 5_000_000, 6_530_000], ["2026-12", 10_000_000, 1_280_000]])

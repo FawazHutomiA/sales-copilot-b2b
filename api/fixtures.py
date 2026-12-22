@@ -15,6 +15,7 @@ import secrets
 from datetime import date, timedelta
 
 import auth
+from db import refresh_stats
 from fixture_data import NAME_SUFFIX, NAME_WORDS, TENANTS
 
 SEED = 20261218
@@ -188,6 +189,8 @@ def seed_tenant(conn, spec: dict, password: str, until: date, *, scale: float = 
             q("INSERT INTO sales_targets (tenant_id, sales_id, month, amount) VALUES (%s, %s, %s, %s)",
               (tenant_id, rep["id"], m, target))
 
+    refresh_stats(conn, "users", "regions", "categories", "products", "customers", "invoices", "invoice_lines",
+                  "sales_targets")
     return {"tenant_id": tenant_id, "company": spec["company"], "invoices": len(invoice_rows),
             "lines": sum(len(x) for x in line_rows), "login": [f"owner@{spec['domain']}",
             f"manager@{spec['domain']}", f"sales@{spec['domain']}"]}

@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import psycopg
+from psycopg import sql
 from psycopg.rows import dict_row
 
 MIGRATIONS = Path(__file__).parent / "migrations"
@@ -41,6 +42,17 @@ def as_tenant(conn: psycopg.Connection, tenant_id, role: str = "app_rw"):
         conn.execute(f"SET LOCAL ROLE {role}")
         conn.execute("SELECT set_config('app.tenant_id', %s, true)", (tenant,))
         yield conn
+
+
+def refresh_stats(conn: psycopg.Connection, *tables: str) -> None:
+    """Perbarui statistik tabel setelah banyak baris masuk.
+
+    Tanpa ini Postgres memakai statistik lama sampai autovacuum berjalan, dan query dashboard bisa
+    memilih rencana yang sangat lambat sampai melewati batas waktu. Dipanggil di luar as_tenant:
+    hanya pemilik tabel yang boleh ANALYZE. Tabel yang sedang dikunci proses lain dilewati.
+    """
+    names = sql.SQL(", ").join(sql.Identifier(t) for t in tables)
+    conn.execute(sql.SQL("ANALYZE (SKIP_LOCKED) {}").format(names))
 
 
 def migrate(conn: psycopg.Connection) -> list[str]:
