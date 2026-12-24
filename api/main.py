@@ -44,7 +44,9 @@ app = FastAPI(title="Tom Niaga API", lifespan=lifespan)
 async def require_client_header(request: Request, call_next):
     """Perlindungan CSRF: situs lain tidak bisa menambah header ini tanpa izin CORS."""
     name, value = CLIENT_HEADER
-    if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get(name) != value:
+    # Permintaan dengan kunci API tidak memakai cookie, jadi tidak bisa dipalsukan situs lain.
+    via_key = request.headers.get("authorization", "").startswith("Bearer ")
+    if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get(name) != value and not via_key:
         return JSONResponse({"detail": "Permintaan ditolak"}, status_code=403)
     return await call_next(request)
 
@@ -79,7 +81,26 @@ def set_session_cookie(response: Response, token: str) -> None:
     )
 
 
-def current_user(conn=Depends(database), niaga_session: str | None = Cookie(None)) -> dict:
+# Rute yang boleh dipakai kunci API (server MCP): baca data dan buat draf. Persetujuan, pengaturan,
+# tim, import, dan kunci API sendiri hanya lewat aplikasi dengan cookie.
+KEY_ROUTES = {
+    ("GET", "/api/me"), ("GET", "/api/products"), ("GET", "/api/customers"),
+    ("GET", "/api/quotes"), ("GET", "/api/quotes/{quote_id}"),
+    ("POST", "/api/quotes/preview"), ("POST", "/api/quotes"),
+    ("GET", "/api/analytics/dashboard"), ("GET", "/api/analytics/schema"), ("POST", "/api/analytics/sql"),
+}
+
+
+def current_user(request: Request, conn=Depends(database), niaga_session: str | None = Cookie(None)) -> dict:
+    header = request.headers.get("authorization", "")
+    if header.startswith("Bearer "):
+        route = request.scope.get("route")
+        if (request.method, getattr(route, "path", "")) not in KEY_ROUTES:
+            raise HTTPException(403, "Kunci API hanya untuk membaca data dan membuat draf penawaran")
+        user = run(auth.user_for_key, conn, header.removeprefix("Bearer ").strip())
+        if not user:
+            raise HTTPException(401, "Kunci API tidak berlaku atau sudah dicabut")
+        return user
     user = auth.user_for(conn, niaga_session)
     if not user:
         raise HTTPException(401, "Silakan masuk dulu")
@@ -101,7 +122,7 @@ def public_user(user: dict) -> dict:
         "email": user["email"],
         "role": user["role"],
         "tenant": {"id": str(user["tenant_id"]), "name": user["tenant_name"], "plan": user["plan"]},
-        "permissions": sorted(auth.PERMISSIONS[user["role"]]),
+        "permissions": sorted(auth.permissions(user)),
     }
 
 
@@ -129,6 +150,14 @@ class AcceptInvite(BaseModel):
 
 class MemberUpdate(BaseModel):
     disabled: bool
+
+
+class KeyRequest(BaseModel):
+    name: str
+
+
+class SqlRequest(BaseModel):
+    sql: str
 
 
 class CsvUpload(BaseModel):
@@ -491,6 +520,37 @@ def import_targets(body: CsvUpload, user=Depends(current_user), conn=Depends(dat
 @app.get("/api/analytics/dashboard")
 def analytics_dashboard(user=Depends(current_user), conn=Depends(database)):
     return analytics.dashboard(conn, user)
+
+
+@app.get("/api/analytics/schema")
+def analytics_schema(user=Depends(current_user)):
+    """Skema view analitik untuk klien luar yang menulis SQL sendiri (server MCP)."""
+    analytics.require_analytics(user)
+    return {"schema": analytics.SCHEMA, "notes": analytics.SQL_NOTES}
+
+
+@app.post("/api/analytics/sql")
+def analytics_sql(body: SqlRequest, user=Depends(current_user), conn=Depends(database)):
+    """SQL dari klien luar melewati validator, role read-only, dan view per tenant yang sama dengan Tanya data."""
+    return analytics.run_sql(conn, user, body.sql)
+
+
+# ---------------------------------------------------------------- kunci API (MCP)
+
+@app.get("/api/keys")
+def list_keys(user=Depends(current_user), conn=Depends(database)):
+    return {"keys": auth.list_keys(conn, user)}
+
+
+@app.post("/api/keys")
+def create_key(body: KeyRequest, user=Depends(current_user), conn=Depends(database)):
+    return auth.create_key(conn, user, body.name)
+
+
+@app.delete("/api/keys/{key_id}")
+def revoke_key(key_id: str, user=Depends(current_user), conn=Depends(database)):
+    auth.revoke_key(conn, user, key_id)
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------- asisten penawaran

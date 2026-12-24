@@ -102,7 +102,7 @@ class IsolationTest(unittest.TestCase):
 
     def test_app_role_cannot_read_secrets(self):
         self.assert_denied(self.a, "SELECT password_hash FROM users")
-        for table in ("sessions", "invites", "auth_events"):
+        for table in ("sessions", "invites", "auth_events", "api_keys"):
             with self.subTest(table=table):
                 self.assert_denied(self.a, f"SELECT * FROM {table}")
         self.assert_denied(self.a, "INSERT INTO users (tenant_id, email, name, password_hash, role) "

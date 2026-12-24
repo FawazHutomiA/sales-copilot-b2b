@@ -52,8 +52,18 @@ class AppError(Exception):
 AuthError = AppError
 
 
+# Lewat kunci API (MCP) pengguna hanya bisa membaca dan membuat draf: tanpa persetujuan, pengaturan,
+# tim, atau harga pokok, apa pun perannya. Lapis kedua setelah daftar rute di main.KEY_ROUTES.
+KEY_DENIED = {"approve", "manage_team", "manage_settings", "manage_catalog", "view_team"}
+
+
+def permissions(user: dict) -> set[str]:
+    granted = PERMISSIONS.get(user["role"], set())
+    return granted - KEY_DENIED if user.get("via_key") else set(granted)
+
+
 def allowed(user: dict | None, permission: str) -> bool:
-    return bool(user) and permission in PERMISSIONS.get(user["role"], set())
+    return bool(user) and permission in permissions(user)
 
 
 def _now(now: datetime | None) -> datetime:
@@ -223,6 +233,88 @@ def user_for(conn, token: str | None, now: datetime | None = None) -> dict | Non
         (_token_hash(token), _now(now)),
     ).fetchone()
     return dict(row) if row else None
+
+
+# ---------------------------------------------------------------- kunci API (MCP)
+
+KEY_PREFIX = "tn_"
+MAX_KEYS_PER_USER = 5
+MAX_KEY_REQUESTS_PER_HOUR = 600
+
+
+def create_key(conn, user: dict, name: str) -> dict:
+    """Kunci baru untuk pengguna sendiri. Teks kunci hanya dikembalikan sekali; database menyimpan hash."""
+    if user.get("via_key"):
+        raise AuthError(403, "Kunci API tidak bisa membuat kunci lain")
+    name = " ".join(str(name or "").split())
+    if not 1 <= len(name) <= 60:
+        raise AuthError(400, "Nama kunci 1 sampai 60 karakter")
+    key = KEY_PREFIX + secrets.token_urlsafe(32)
+    with conn.transaction():
+        conn.execute("SELECT id FROM users WHERE id = %s FOR UPDATE", (user["id"],))  # dua permintaan bersamaan
+        active = conn.execute("SELECT count(*) AS n FROM api_keys WHERE user_id = %s AND revoked_at IS NULL",
+                              (user["id"],)).fetchone()["n"]
+        if active >= MAX_KEYS_PER_USER:
+            raise AuthError(409, f"Maksimal {MAX_KEYS_PER_USER} kunci aktif. Cabut kunci yang tidak dipakai dulu.")
+        row = conn.execute(
+            "INSERT INTO api_keys (tenant_id, user_id, name, prefix, key_hash) VALUES (%s, %s, %s, %s, %s) "
+            "RETURNING id, name, prefix, created_at, last_used_at, revoked_at",
+            (user["tenant_id"], user["id"], name, key[:10], _token_hash(key)),
+        ).fetchone()
+        _audit(conn, user["tenant_id"], user["id"], "api_key.created", {"key_id": str(row["id"]), "name": name})
+    return {**_key_json(row), "key": key}
+
+
+def _key_json(row: dict) -> dict:
+    return {"id": str(row["id"]), "name": row["name"], "prefix": row["prefix"], "created_at": row["created_at"],
+            "last_used_at": row["last_used_at"], "revoked_at": row["revoked_at"]}
+
+
+def list_keys(conn, user: dict) -> list[dict]:
+    rows = conn.execute(
+        "SELECT id, name, prefix, created_at, last_used_at, revoked_at FROM api_keys WHERE user_id = %s "
+        "ORDER BY revoked_at IS NOT NULL, created_at DESC LIMIT 20", (user["id"],)
+    ).fetchall()
+    return [_key_json(r) for r in rows]
+
+
+def revoke_key(conn, user: dict, key_id) -> None:
+    if user.get("via_key"):
+        raise AuthError(403, "Kunci API tidak bisa mencabut kunci")
+    try:
+        key_id = uuid.UUID(str(key_id))
+    except ValueError:
+        raise AuthError(404, "Kunci tidak ditemukan") from None
+    with conn.transaction():
+        row = conn.execute(
+            "UPDATE api_keys SET revoked_at = now() WHERE id = %s AND user_id = %s AND revoked_at IS NULL "
+            "RETURNING id", (key_id, user["id"])
+        ).fetchone()
+        if not row:
+            raise AuthError(404, "Kunci tidak ditemukan atau sudah dicabut")
+        _audit(conn, user["tenant_id"], user["id"], "api_key.revoked", {"key_id": str(key_id)})
+
+
+def user_for_key(conn, key: str | None, now: datetime | None = None) -> dict | None:
+    """Pemilik kunci API yang masih berlaku. AuthError 429 jika kunci melewati batas per jam."""
+    if not key or not key.startswith(KEY_PREFIX) or len(key) > 100:
+        return None
+    now = _now(now)
+    row = conn.execute(
+        "SELECT k.id AS key_id, u.id, u.tenant_id, u.email, u.name, u.role, t.name AS tenant_name, t.plan "
+        "FROM api_keys k JOIN users u ON u.id = k.user_id JOIN tenants t ON t.id = u.tenant_id "
+        "WHERE k.key_hash = %s AND k.revoked_at IS NULL AND NOT u.disabled",
+        (_token_hash(key),),
+    ).fetchone()
+    if not row:
+        return None
+    key_id = str(row["key_id"])
+    with conn.transaction():
+        if _count(conn, "api_key", now - timedelta(hours=1), key_id) >= MAX_KEY_REQUESTS_PER_HOUR:
+            raise AuthError(429, f"Kunci ini sudah {MAX_KEY_REQUESTS_PER_HOUR} permintaan dalam satu jam. Coba lagi nanti.")
+        _record(conn, "api_key", key_id, now)
+        conn.execute("UPDATE api_keys SET last_used_at = %s WHERE id = %s", (now, row["key_id"]))
+    return {**dict(row), "via_key": True}
 
 
 def end_session(conn, token: str | None) -> None:

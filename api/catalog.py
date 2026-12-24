@@ -193,17 +193,24 @@ def import_products(conn, user: dict, text: str) -> dict:
     return {"created": created, "updated": updated}
 
 
+def _words_match(query: str, columns: tuple[str, ...]) -> tuple[str, list[str]]:
+    """Setiap kata harus muncul di salah satu kolom: "mie goreng" menemukan "Mie Instan Goreng"."""
+    words = query.lower().split()[:8] or [""]
+    escaped = [w.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") for w in words]
+    any_column = "(" + " OR ".join(f"lower({c}) LIKE %s" for c in columns) + ")"
+    return " AND ".join([any_column] * len(words)), [f"%{w}%" for w in escaped for _ in columns]
+
+
 def list_products(conn, user: dict, query: str = "", limit: int = 500) -> list[dict]:
     """Produk tenant sendiri. Harga pokok hanya terlihat oleh owner dan manajer."""
     show_cost = allowed(user, "manage_catalog")
-    pattern = f"%{query.strip().lower()}%"
+    where, params = _words_match(query, ("p.sku", "p.name", "c.name"))
     with as_tenant(conn, user["tenant_id"]):
         rows = conn.execute(
             "SELECT p.id, p.sku, p.name, c.name AS category, p.unit, p.unit_content, p.cost_price, "
             "p.base_price, p.stock, p.active FROM products p JOIN categories c ON c.id = p.category_id "
-            "WHERE lower(p.sku) LIKE %s OR lower(p.name) LIKE %s OR lower(c.name) LIKE %s "
-            "ORDER BY c.name, p.name LIMIT %s",
-            (pattern, pattern, pattern, max(1, min(limit, 1000))),
+            f"WHERE {where} ORDER BY c.name, p.name LIMIT %s",
+            (*params, max(1, min(limit, 1000))),
         ).fetchall()
     return [{**r, "cost_price": r["cost_price"] if show_cost else None} for r in rows]
 
@@ -280,13 +287,12 @@ def customer_scope(user: dict) -> tuple[str, tuple]:
 
 def list_customers(conn, user: dict, query: str = "", limit: int = 500) -> list[dict]:
     scope, params = customer_scope(user)
-    pattern = f"%{query.strip().lower()}%"
+    where, words = _words_match(query, ("c.name", "c.city", "r.name"))
     with as_tenant(conn, user["tenant_id"]):
         rows = conn.execute(
             "SELECT c.id, c.name, c.type, c.city, r.name AS region, u.name AS sales_name "
             "FROM customers c JOIN regions r ON r.id = c.region_id JOIN users u ON u.id = c.sales_id "
-            f"WHERE {scope} AND (lower(c.name) LIKE %s OR lower(c.city) LIKE %s OR lower(r.name) LIKE %s) "
-            "ORDER BY c.name LIMIT %s",
-            (*params, pattern, pattern, pattern, max(1, min(limit, 1000))),
+            f"WHERE {scope} AND {where} ORDER BY c.name LIMIT %s",
+            (*params, *words, max(1, min(limit, 1000))),
         ).fetchall()
     return [dict(r) for r in rows]

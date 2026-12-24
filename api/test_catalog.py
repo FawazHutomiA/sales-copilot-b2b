@@ -80,6 +80,16 @@ class CatalogTest(unittest.TestCase):
             catalog.import_customers(self.conn, self.owner, "nama,tipe,wilayah,email_sales\nX,toko,Y,owner@dua.test\n")
         self.assertIn("bukan anggota aktif", ctx.exception.errors[0]["message"])
 
+    def test_6b_search_matches_each_word(self):
+        def skus(q):
+            return [p["sku"] for p in catalog.list_products(self.conn, self.owner, q)]
+        self.assertEqual(skus("semen 50"), ["SMN-50"])
+        self.assertEqual(skus("portland semen"), ["SMN-50"])  # urutan kata bebas
+        self.assertEqual(skus("cat semen"), [])  # semua kata harus cocok
+        self.assertEqual(skus("50%"), [])  # % dicari sebagai huruf, bukan pola
+        names = [c["name"] for c in catalog.list_customers(self.conn, self.owner, "rejeki bekasi")]
+        self.assertEqual(names, ["TB Sumber Rejeki"])
+
     def test_7_other_company_sees_nothing(self):
         self.assertEqual(catalog.list_products(self.conn, self.other), [])
         self.assertEqual(catalog.list_customers(self.conn, self.other), [])

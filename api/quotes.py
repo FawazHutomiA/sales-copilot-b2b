@@ -225,7 +225,8 @@ def create(conn, user: dict, customer_id, lines: list[dict], note: str | None = 
              s["gross_total"], s["discount_total"], s["total"]),
         ).fetchone()["id"]
         _write_lines(conn, user["tenant_id"], quote_id, result["lines"])
-        audit(conn, user["tenant_id"], user["id"], "quote.created", quote_id)
+        via = {"note": "Dibuat lewat kunci API (MCP)"} if user.get("via_key") else {}
+        audit(conn, user["tenant_id"], user["id"], "quote.created", quote_id, **via)
     return get(conn, user, quote_id)
 
 

@@ -10,8 +10,8 @@ Proyek portofolio; pembayaran dan paket disimulasikan.
 | | |
 |---|---|
 | Stack | FastAPI + agent loop buatan sendiri · Gemini `gemini-3.5-flash-lite` · PostgreSQL (Neon) · Next.js 16 + Tailwind 4 · Vercel |
-| Kualitas | 147 unit test · evals 146/148 dengan Gemini asli, SQL 30/30 (lihat [Evals](#evals)) |
-| Status | F0–F8 selesai dan online · F9 MCP (opsional) belum |
+| Kualitas | 161 unit test · evals 146/148 dengan Gemini asli, SQL 30/30 (lihat [Evals](#evals)) |
+| Status | F0–F9 selesai dan online, termasuk server MCP untuk Claude Desktop |
 
 ## Yang membuat proyek ini menarik
 
@@ -27,6 +27,8 @@ Proyek portofolio; pembayaran dan paket disimulasikan.
   harga, dan kamus istilah ("krt = karton").
 - **Biaya LLM per tenant.** Setiap panggilan model dicatat dengan token, latensi, dan biaya; kuota
   pesan per paket ditegakkan sebelum model dipanggil.
+- **AI luar lewat MCP memakai pengaman yang sama.** Server MCP hanya klien tipis untuk API; kunci API
+  mewarisi peran pemiliknya tetapi hanya bisa membaca data dan membuat draf.
 - **Evals yang menilai keadaan, bukan kata-kata.** Kepatuhan aturan dinilai dari isi database
   setelah Konfirmasi, isolasi dari input model, dan SQL dari hasil eksekusi.
 
@@ -182,6 +184,62 @@ Query yang ditolak atau error dikembalikan ke model sebagai pesan agar diperbaik
 paling banyak 60 baris; layar menyimpan hingga 200. Percakapan analitik terpisah dari asisten
 penawaran, pribadi, dan dicatat di `llm_calls` dengan fitur `analytics`.
 
+## Server MCP
+
+Claude Desktop (atau klien MCP lain) bisa bertanya ke data Tom Niaga dan menyusun draf penawaran lewat
+server MCP di `mcp-server/`. Server ini **klien tipis**: setiap tool memanggil API Tom Niaga dengan kunci
+API pengguna, jadi peran, isolasi perusahaan, mesin harga, dan validator SQL tetap ditegakkan oleh API.
+
+```mermaid
+flowchart LR
+    CD([Claude Desktop]) -->|stdio| MS[mcp-server/server.py<br/>10 tool]
+    MS -->|Authorization: Bearer tn_...| API[API Tom Niaga]
+    API -->|rute KEY_ROUTES, wewenang tanpa KEY_DENIED| DB[(PostgreSQL + RLS)]
+```
+
+| Tool | Isi |
+|---|---|
+| `profil_saya` | Pemilik kunci, peran, perusahaan |
+| `cari_produk`, `cari_pelanggan` | Katalog tanpa harga pokok; sales hanya melihat pelanggannya |
+| `hitung_penawaran` | Harga, tingkat, dan status aturan dari mesin harga, tanpa menyimpan |
+| `buat_draf_penawaran` | Menyimpan **draf** saja |
+| `daftar_penawaran`, `lihat_penawaran` | Status, baris, riwayat |
+| `ringkasan_penjualan`, `skema_data`, `jalankan_sql` | Dashboard dan SQL read-only (owner dan manajer) |
+
+Kunci API (`tn_...`) dibuat sendiri oleh setiap pengguna di menu **Akses MCP**:
+
+- Ditampilkan sekali; database hanya menyimpan hash SHA-256. Maksimal 5 kunci aktif per pengguna,
+  600 permintaan per jam per kunci. Kunci berhenti berlaku saat dicabut atau akunnya dinonaktifkan.
+- Kunci mewarisi peran pemiliknya, dikurangi `approve`, `manage_settings`, `manage_team`, `view_team`,
+  dan `manage_catalog` (`auth.KEY_DENIED`). Karena itu harga pokok dan margin tidak pernah keluar lewat
+  kunci, bahkan milik owner.
+- Selain itu, kunci hanya bisa memakai rute di `main.KEY_ROUTES` (baca data, hitung, buat draf, SQL
+  analitik). Mengajukan, menyetujui, mengubah aturan, import, chat, dan mengelola kunci ditolak 403.
+- Permintaan dengan header `Authorization: Bearer` tidak pernah memakai cookie, jadi pengecualian
+  CSRF untuk kunci tidak bisa dipakai menumpang sesi browser.
+- Draf yang dibuat lewat kunci diberi catatan "Dibuat lewat kunci API (MCP)" di riwayatnya.
+
+Pasang di Claude Desktop:
+
+```bash
+cd mcp-server && python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt
+```
+
+Lalu tambahkan ke `claude_desktop_config.json` dan mulai ulang Claude Desktop (halaman Akses MCP
+menampilkan potongan ini dengan kunci yang baru dibuat):
+
+```json
+{
+  "mcpServers": {
+    "tom-niaga": {
+      "command": "/path/ke/sales-copilot-b2b/mcp-server/.venv/bin/python",
+      "args": ["/path/ke/sales-copilot-b2b/mcp-server/server.py"],
+      "env": { "TOM_NIAGA_API_KEY": "tn_...", "TOM_NIAGA_URL": "https://tom-niaga.vercel.app" }
+    }
+  }
+}
+```
+
 ## Struktur
 
 | Folder / file | Isi |
@@ -189,7 +247,7 @@ penawaran, pribadi, dan dicatat di `llm_calls` dengan fitur `analytics`.
 | `api/` | Backend FastAPI |
 | `api/migrations/` | Skema SQL berurutan: tabel, RLS, role database, view analitik |
 | `api/db.py` | Koneksi, migrasi, dan `as_tenant()` untuk transaksi atas nama satu tenant |
-| `api/auth.py` | Daftar perusahaan, login, sesi, undangan, tim |
+| `api/auth.py` | Daftar perusahaan, login, sesi, undangan, tim, kunci API (MCP) |
 | `api/pricing.py` | Mesin harga: tingkat, diskon, batas margin (tanpa database) |
 | `api/settings.py` | Pengaturan owner: aturan (dan cek ulang penawaran terbuka), tingkat harga, kamus, template, onboarding |
 | `api/usage.py` | Kuota pesan, biaya per panggilan, laporan owner, ganti paket |
@@ -207,6 +265,7 @@ penawaran, pribadi, dan dicatat di `llm_calls` dengan fitur `analytics`.
 | `api/sales_data.py` | Import CSV faktur penjualan dan target sales |
 | `api/fixtures.py`, `api/fixture_data.py` | Data uji fiktif dua tenant (FMCG dan bahan bangunan), hanya dipakai tes |
 | `evals/` | Evals enam suite dengan Gemini asli: kasus, penilai, runner |
+| `mcp-server/` | Server MCP stdio (`server.py`) dan klien API (`tomniaga.py`) |
 | `web/` | Frontend Next.js 16 + Tailwind 4 |
 
 Browser hanya bicara ke Next.js; permintaan `/api/*` diteruskan ke FastAPI (`API_URL`), jadi cookie
@@ -289,7 +348,7 @@ cd api && .venv/bin/python -m unittest -v
 | `test_auth.py` | Daftar, login, batas gagal login, sesi, undangan sekali pakai, tim, nonaktifkan anggota |
 | `test_api.py` | Header CSRF, cookie sesi, alur HTTP, dua tenant tidak saling melihat, link dan PDF pelanggan tanpa login |
 | `test_pricing.py` | Tingkat harga, diskon bertingkat, batas margin, pembulatan (tanpa database) |
-| `test_catalog.py` | Import CSV (titik koma, format rupiah, semua-atau-tidak), harga pokok tersembunyi dari sales |
+| `test_catalog.py` | Import CSV (titik koma, format rupiah, semua-atau-tidak), harga pokok tersembunyi dari sales, pencarian per kata |
 | `test_quotes.py` | Persetujuan per peran, aturan yang menolak simpan, nomor, akses sales, ubah dan hapus draf |
 | `test_workflow.py` | Ajukan (alasan wajib), langsung disetujui dalam wewenang, antrian, setujui dengan ubah diskon (aturan tetap berlaku), tolak dan revisi, peran, link pelanggan tanpa data internal, kedaluwarsa, PDF, harga terendah tersembunyi dari sales |
 | `test_agent.py` | Agent dengan model palsu: tool, usulan dan Konfirmasi, usulan lama ditolak, harga pokok tidak masuk model, percakapan pribadi, kegagalan model, kunci percakapan, HTTP |
@@ -300,6 +359,7 @@ cd api && .venv/bin/python -m unittest -v
 | `test_fixtures.py` | Data uji: akun, 12 bulan data dan target, total faktur cocok, pembuatan ulang yang aman |
 | `test_model_client.py` | Klien Gemini langsung gagal saat kuota habis, tidak menunggu Retry-After (tanpa database) |
 | `test_evals.py` | Penilai evals (tanpa database dan tanpa API) |
+| `test_mcp.py` | Kunci API: wewenang tanpa keputusan, hanya rute baca dan draf, harga pokok tersembunyi, terkunci per perusahaan, batas sales, cabut dan akun nonaktif, batas kunci dan permintaan, header Bearer tidak memakai cookie, tool klien MCP |
 
 ## Evals
 
@@ -377,4 +437,4 @@ Temuan yang diperbaiki:
 | F6 | Paket, kuota, dan biaya LLM per tenant | Selesai |
 | F7 | Evals enam suite | Selesai (146/148) |
 | F8 | Deploy dan dokumentasi | Selesai |
-| F9 | MCP server (opsional) | Belum |
+| F9 | MCP server: kunci API per pengguna, 10 tool, halaman Akses MCP | Selesai |
