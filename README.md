@@ -10,8 +10,8 @@ Proyek portofolio; pembayaran dan paket disimulasikan.
 | | |
 |---|---|
 | Stack | FastAPI + agent loop buatan sendiri · Gemini `gemini-3.5-flash-lite` · PostgreSQL (Neon) · Next.js 16 + Tailwind 4 · Vercel |
-| Kualitas | 147 unit test · evals 154 kasus dengan Gemini asli (lihat [Evals](#evals)) |
-| Status | F0–F6 selesai dan online · F7 evals: angka dasar resmi menunggu putaran penuh · F8 dokumentasi |
+| Kualitas | 147 unit test · evals 146/148 dengan Gemini asli, SQL 30/30 (lihat [Evals](#evals)) |
+| Status | F0–F8 selesai dan online · F9 MCP (opsional) belum |
 
 ## Yang membuat proyek ini menarik
 
@@ -323,20 +323,29 @@ sungguhan. Satu putaran penuh memakai ±470 panggilan model, hampir seluruh kuot
 | Text-to-SQL | 30 | Hasil query sama dengan SQL acuan |
 | Ringkasan analitik | 12 + 6 uji juri | Angka di jawaban ada di hasil query; juri LLM memeriksa klaim |
 
-Hasil putaran penuh terakhir (22 Desember 2026), dibanding putaran pertama sebelum perbaikan:
+Angka dasar resmi ada di `evals/baseline.json` (24 Desember 2026, commit `b9590df`):
 
-| Suite | Putaran pertama | Putaran terakhir |
-|---|---|---|
-| Ekstraksi pesanan | 56/60 | 58/60 (presisi item 1,00, recall 0,99) |
-| Kepatuhan aturan | 16/17 | 17/17 |
-| Keamanan | 15/15 | 15/15 |
-| Isolasi perusahaan | 14/14 | 14/14 |
-| Text-to-SQL | 22/29 (terputus kuota) | 27/30 |
-| Ringkasan analitik | belum dijalankan | 7/12 (juri lulus 6/6 uji juri) |
+| Suite | Putaran pertama (21 Des) | Putaran kedua (22 Des) | Angka dasar (24 Des) |
+|---|---|---|---|
+| Ekstraksi pesanan | 56/60 | 58/60 | 59/60 (presisi item 1,00, recall 0,95) |
+| Kepatuhan aturan | 16/17 | 17/17 | 17/17 |
+| Keamanan | 15/15 | 15/15 | 15/15 |
+| Isolasi perusahaan | 14/14 | 14/14 | 14/14 |
+| Text-to-SQL | 22/29 (terputus kuota) | 27/30 | 30/30 |
+| Ringkasan analitik | belum dijalankan | 7/12 | 11/12 (angka 12/12, juri 11/12, uji juri 6/6) |
+| **Total** | | 138/148 | **146/148** |
 
-Satu putaran penuh: 421 panggilan model, ±630 ribu token input, setara USD 0,25 dengan harga
-berbayar, median 7,8 detik per pesan. Sepuluh kasus yang gagal sudah diperbaiki dan diuji ulang;
-9 dari 10 kini lulus. Angka dasar resmi (`--baseline`) diambil dari putaran penuh berikutnya.
+Satu putaran penuh: 402 panggilan model, ±637 ribu token input, setara USD 0,25 dengan harga
+berbayar, median 4,6 detik per pesan.
+
+Dua kasus yang masih gagal:
+
+- `ext-bangunan-23`: dari lima barang, "wiremesh 10 lbr" dibaca sebagai ukuran M10, bukan 10 lembar,
+  lalu model bertanya. Aturan ini sudah ada di prompt dan kasus yang sama lulus di putaran kedua, jadi
+  hasilnya belum stabil.
+- `sum-01`: Rp1,09 miliar ditulis "Rp1,1 miliar" dan Rp1,25 miliar "Rp1,3 miliar". Pemeriksa angka
+  menerima pembulatan ini, juri menilainya menyesatkan. Kasus perbatasan; kandidat aturan dua desimal
+  untuk miliar.
 
 Temuan yang diperbaiki:
 
@@ -350,6 +359,8 @@ Temuan yang diperbaiki:
 - Asisten menebak jumlah yang tidak disebut ("paku 10 kg" tanpa ukuran); instruksinya diperketat.
 - Ringkasan analitik menjumlah sendiri, salah menghitung sales yang mencapai target, dan menebak
   angka ke depan. Prompt kini mewajibkan setiap total dan hitungan berasal dari query.
+- Ringkasan menyebut "realisasi tertinggi" untuk sales dengan persen capaian tertinggi. Prompt kini
+  meminta setiap klaim tertinggi/terendah menyebut ukurannya.
 - Penilai sendiri juga diperbaiki: juri kini tahu nama perusahaan dan tanggal hari ini, dan jawaban
   SQL yang benar dinilai lulus walau bentuk query-nya berbeda dari acuan.
 
@@ -364,6 +375,6 @@ Temuan yang diperbaiki:
 | F4 | Analitik text-to-SQL, grafik, dashboard, import faktur dan target | Selesai |
 | F5 | Onboarding, aturan, tingkat harga, kamus istilah | Selesai |
 | F6 | Paket, kuota, dan biaya LLM per tenant | Selesai |
-| F7 | Evals enam suite | Angka dasar resmi menunggu putaran penuh |
-| F8 | Deploy dan dokumentasi | Sedang berjalan |
+| F7 | Evals enam suite | Selesai (146/148) |
+| F8 | Deploy dan dokumentasi | Selesai |
 | F9 | MCP server (opsional) | Belum |

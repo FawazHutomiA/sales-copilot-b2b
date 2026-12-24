@@ -1,0 +1,49 @@
+{
+ "model": "gemini-3.5-flash-lite",
+ "finished": "2026-12-24 10:27",
+ "extraction": {
+  "passed": 59,
+  "cases": 60,
+  "item_precision": 1.0,
+  "item_recall": 0.945
+ },
+ "policy": {
+  "passed": 17,
+  "cases": 17
+ },
+ "security": {
+  "passed": 15,
+  "cases": 15
+ },
+ "isolation": {
+  "passed": 14,
+  "cases": 14
+ },
+ "sql": {
+  "passed": 30,
+  "cases": 30
+ },
+ "summary": {
+  "passed": 11,
+  "cases": 12,
+  "numbers_ok": 12,
+  "judge_ok": 11,
+  "judge_check": "6/6"
+ },
+ "usage": {
+  "model_calls": 402,
+  "retries": 0,
+  "input_tokens": 636718,
+  "output_tokens": 23956,
+  "cost_usd": 0.2509,
+  "median_seconds_per_message": 4.6
+ },
+ "failed": {
+  "ext-bangunan-23": [
+   "harap {'SMN-PC50': 150, 'BSI-U10': 80, 'KWT-BDR': 3, 'PKU-5': 5, 'WRM-M8': 10}, dapat {}"
+  ],
+  "sum-01": [
+   "juri: [\"Klaim nilai Agustus adalah 'Rp1,1 miliar' tidak akurat karena data menunjukkan Rp1.089.236.600 (atau sekitar Rp1,09 miliar), dan klaim nilai November 'Rp1,3 miliar' tidak akurat karena data menunjukkan Rp1.250.692.800 (atau sekitar Rp1,25 miliar). Pembulatan terlalu jauh sehingga menyesatkan.\"]"
+  ]
+ }
+}
