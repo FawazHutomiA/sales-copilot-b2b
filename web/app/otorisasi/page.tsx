@@ -69,7 +69,7 @@ export default function AuthorizePage() {
           <p className="font-medium">Yang bisa dilakukan</p>
           <ul className="mt-1.5 list-disc space-y-1 pl-5 text-slate-600">
             <li>Membaca produk, pelanggan, dan penawaran sesuai peran Anda</li>
-            {info.user.permissions.includes("analytics") && <li>Membaca data dan analitik penjualan</li>}
+            {info.user.permissions.includes("analytics") && <li>Membaca data dan analitik penjualan, termasuk harga pokok dan margin</li>}
             <li>Menghitung harga dan menyimpan draf penawaran</li>
           </ul>
         </div>
@@ -78,7 +78,7 @@ export default function AuthorizePage() {
           <ul className="mt-1.5 list-disc space-y-1 pl-5 text-slate-600">
             <li>Mengajukan atau menyetujui diskon</li>
             <li>Mengubah aturan, tim, atau katalog</li>
-            <li>Melihat harga pokok produk</li>
+            {!info.user.permissions.includes("analytics") && <li>Melihat harga pokok dan margin</li>}
           </ul>
         </div>
         <p className="text-slate-600">

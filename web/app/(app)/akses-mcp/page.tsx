@@ -96,7 +96,10 @@ export default function McpAccessPage() {
         <h1 className="text-2xl font-semibold">Akses MCP</h1>
         <p className="mt-1 max-w-3xl text-sm text-slate-500">
           Hubungkan Claude atau klien MCP lain ke data {me.tenant.name}. Aksesnya mengikuti peran Anda, tetapi hanya untuk
-          membaca data dan membuat draf penawaran: tidak bisa mengajukan, menyetujui, mengubah aturan, atau melihat harga pokok.
+          membaca data dan membuat draf penawaran: tidak bisa mengajukan, menyetujui, atau mengubah aturan.{" "}
+          {me.permissions.includes("analytics")
+            ? "Analitik penjualan yang bisa dibaca mencakup harga pokok dan margin."
+            : "Harga pokok dan margin tidak bisa dilihat."}
         </p>
       </div>
       {error && <Alert>{error}</Alert>}

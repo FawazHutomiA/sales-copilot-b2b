@@ -206,7 +206,7 @@ flowchart LR
 | `hitung_penawaran` | Harga, tingkat, dan status aturan dari mesin harga, tanpa menyimpan |
 | `buat_draf_penawaran` | Menyimpan **draf** saja |
 | `daftar_penawaran`, `lihat_penawaran` | Status, baris, riwayat |
-| `ringkasan_penjualan`, `skema_data`, `jalankan_sql` | Dashboard dan SQL read-only (owner dan manajer) |
+| `ringkasan_penjualan`, `skema_data`, `jalankan_sql` | Dashboard dan SQL read-only, termasuk harga pokok dan margin (owner dan manajer) |
 
 Cara menghubungkan Claude: **Connectors → Add → Add custom connector**, tempel URL di atas, lalu masuk
 dengan akun Tom Niaga dan tekan **Izinkan**. Koneksi terlihat dan bisa diputus di menu **Akses MCP**.
@@ -227,8 +227,9 @@ header `Authorization: Bearer`. Kunci ditampilkan sekali, maksimal 5 aktif per p
 Pembatasan yang berlaku untuk token maupun kunci:
 
 - Mewarisi peran pemiliknya, dikurangi `approve`, `manage_settings`, `manage_team`, `view_team`, dan
-  `manage_catalog` (`auth.KEY_DENIED`). Karena itu harga pokok dan margin per produk tidak pernah keluar,
-  bahkan untuk owner.
+  `manage_catalog` (`auth.KEY_DENIED`). Harga pokok dan margin tidak ikut di hasil katalog, hitung harga, dan
+  penawaran. Owner dan manajer tetap bisa membacanya lewat analitik (`ringkasan_penjualan`,
+  `jalankan_sql`); sales tidak bisa.
 - Hanya rute di `main.KEY_ROUTES` (baca data, hitung, buat draf, SQL analitik). Mengajukan, menyetujui,
   mengubah aturan, import, chat, dan mengelola akses ditolak 403.
 - 600 permintaan per jam per koneksi atau kunci. Berhenti berlaku saat diputus, dicabut, atau akun
@@ -357,7 +358,7 @@ cd api && .venv/bin/python -m unittest -v
 | `test_fixtures.py` | Data uji: akun, 12 bulan data dan target, total faktur cocok, pembuatan ulang yang aman |
 | `test_model_client.py` | Klien Gemini langsung gagal saat kuota habis, tidak menunggu Retry-After (tanpa database) |
 | `test_evals.py` | Penilai evals (tanpa database dan tanpa API) |
-| `test_mcp.py` | Kunci API: wewenang tanpa keputusan, hanya rute baca dan draf, harga pokok tersembunyi, terkunci per perusahaan, batas sales, cabut dan akun nonaktif, batas kunci dan permintaan, header Bearer tidak memakai cookie, endpoint MCP dan semua tool, identitas tidak terbawa antar permintaan |
+| `test_mcp.py` | Kunci API: wewenang tanpa keputusan, hanya rute baca dan draf, harga pokok tersembunyi di katalog dan penawaran, terkunci per perusahaan, batas sales, cabut dan akun nonaktif, batas kunci dan permintaan, header Bearer tidak memakai cookie, endpoint MCP dan semua tool, identitas tidak terbawa antar permintaan |
 | `test_oauth.py` | Login OAuth: alur penuh, redirect asing, PKCE, kode sekali pakai, rotasi token, putus koneksi, batas |
 | `test_dependencies.py` | `pyproject.toml` (dipasang Vercel) sama dengan `requirements.txt` |
 

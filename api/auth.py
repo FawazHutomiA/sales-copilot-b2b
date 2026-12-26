@@ -53,7 +53,8 @@ AuthError = AppError
 
 
 # Lewat kunci API (MCP) pengguna hanya bisa membaca dan membuat draf: tanpa persetujuan, pengaturan,
-# tim, atau harga pokok, apa pun perannya. Lapis kedua setelah daftar rute di main.KEY_ROUTES.
+# atau tim, apa pun perannya. Harga pokok hanya terbaca lewat analitik (owner dan manajer).
+# Lapis kedua setelah daftar rute di main.KEY_ROUTES.
 KEY_DENIED = {"approve", "manage_team", "manage_settings", "manage_catalog", "view_team"}
 
 
