@@ -2,13 +2,14 @@
 name = "tom-niaga-api"
 version = "0.1.0"
 requires-python = ">=3.12"
-# Samakan dengan requirements.txt
+# Daftar ini yang dipasang Vercel. Samakan dengan requirements.txt (dicek test_dependencies.py).
 dependencies = [
     "google-genai==2.34.0",
     "fastapi==0.165.0",
     "uvicorn==0.55.0",
     "python-dotenv==1.2.4",
     "httpx==0.29.0",
+    "mcp==1.30.0",
     "psycopg[binary]>=3.2,<4",
     "fpdf2==2.9.0",
     "sqlglot==30.41.0",

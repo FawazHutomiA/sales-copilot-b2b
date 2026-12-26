@@ -10,7 +10,7 @@ Proyek portofolio; pembayaran dan paket disimulasikan.
 | | |
 |---|---|
 | Stack | FastAPI + agent loop buatan sendiri · Gemini `gemini-3.5-flash-lite` · PostgreSQL (Neon) · Next.js 16 + Tailwind 4 · Vercel |
-| Kualitas | 179 unit test · evals 146/148 dengan Gemini asli, SQL 30/30 (lihat [Evals](#evals)) |
+| Kualitas | 180 unit test · evals 146/148 dengan Gemini asli, SQL 30/30 (lihat [Evals](#evals)) |
 | Status | F0–F9 selesai dan online, termasuk server MCP yang bisa dihubungkan dari Claude |
 
 ## Yang membuat proyek ini menarik
@@ -359,6 +359,7 @@ cd api && .venv/bin/python -m unittest -v
 | `test_evals.py` | Penilai evals (tanpa database dan tanpa API) |
 | `test_mcp.py` | Kunci API: wewenang tanpa keputusan, hanya rute baca dan draf, harga pokok tersembunyi, terkunci per perusahaan, batas sales, cabut dan akun nonaktif, batas kunci dan permintaan, header Bearer tidak memakai cookie, endpoint MCP dan semua tool, identitas tidak terbawa antar permintaan |
 | `test_oauth.py` | Login OAuth: alur penuh, redirect asing, PKCE, kode sekali pakai, rotasi token, putus koneksi, batas |
+| `test_dependencies.py` | `pyproject.toml` (dipasang Vercel) sama dengan `requirements.txt` |
 
 ## Evals
 
