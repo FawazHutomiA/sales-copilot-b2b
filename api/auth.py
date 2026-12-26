@@ -295,7 +295,14 @@ def revoke_key(conn, user: dict, key_id) -> None:
         _audit(conn, user["tenant_id"], user["id"], "api_key.revoked", {"key_id": str(key_id)})
 
 
-def user_for_key(conn, key: str | None, now: datetime | None = None) -> dict | None:
+def count_request(conn, access_id, now: datetime) -> None:
+    """Batas permintaan per jam untuk satu kunci atau koneksi MCP. Dipanggil di dalam transaksi."""
+    if _count(conn, "api_key", now - timedelta(hours=1), str(access_id)) >= MAX_KEY_REQUESTS_PER_HOUR:
+        raise AuthError(429, f"Akses ini sudah {MAX_KEY_REQUESTS_PER_HOUR} permintaan dalam satu jam. Coba lagi nanti.")
+    _record(conn, "api_key", str(access_id), now)
+
+
+def user_for_key(conn, key: str | None, now: datetime | None = None, *, count: bool = True) -> dict | None:
     """Pemilik kunci API yang masih berlaku. AuthError 429 jika kunci melewati batas per jam."""
     if not key or not key.startswith(KEY_PREFIX) or len(key) > 100:
         return None
@@ -308,13 +315,11 @@ def user_for_key(conn, key: str | None, now: datetime | None = None) -> dict | N
     ).fetchone()
     if not row:
         return None
-    key_id = str(row["key_id"])
-    with conn.transaction():
-        if _count(conn, "api_key", now - timedelta(hours=1), key_id) >= MAX_KEY_REQUESTS_PER_HOUR:
-            raise AuthError(429, f"Kunci ini sudah {MAX_KEY_REQUESTS_PER_HOUR} permintaan dalam satu jam. Coba lagi nanti.")
-        _record(conn, "api_key", key_id, now)
-        conn.execute("UPDATE api_keys SET last_used_at = %s WHERE id = %s", (now, row["key_id"]))
-    return {**dict(row), "via_key": True}
+    if count:
+        with conn.transaction():
+            count_request(conn, row["key_id"], now)
+            conn.execute("UPDATE api_keys SET last_used_at = %s WHERE id = %s", (now, row["key_id"]))
+    return {**dict(row), "via_key": True, "via": "kunci API (MCP)"}
 
 
 def end_session(conn, token: str | None) -> None:

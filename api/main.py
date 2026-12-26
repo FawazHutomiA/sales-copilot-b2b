@@ -7,16 +7,20 @@ Semua endpoint di bawah /api; frontend meneruskan /api/* ke sini sehingga cookie
 import logging
 import os
 from contextlib import asynccontextmanager
+from urllib.parse import parse_qsl
 
 from fastapi import Cookie, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, Response as RawResponse
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
+from starlette.routing import Route
 
 import agent
 import analytics
 import auth
 import catalog
 import chat
+import oauth
 import pdf
 import quotes
 import sales_data
@@ -29,6 +33,8 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(messag
 log = logging.getLogger("niaga")
 SESSION_COOKIE = "niaga_session"
 CLIENT_HEADER = ("x-niaga", "1")
+# Dipanggil server klien MCP, bukan browser, dan tidak pernah membaca cookie.
+COOKIELESS_PATHS = {"/api/mcp", "/api/oauth/register", "/api/oauth/token", "/api/oauth/revoke"}
 
 
 @asynccontextmanager
@@ -46,7 +52,8 @@ async def require_client_header(request: Request, call_next):
     name, value = CLIENT_HEADER
     # Permintaan dengan kunci API tidak memakai cookie, jadi tidak bisa dipalsukan situs lain.
     via_key = request.headers.get("authorization", "").startswith("Bearer ")
-    if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get(name) != value and not via_key:
+    exempt = via_key or request.url.path in COOKIELESS_PATHS
+    if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get(name) != value and not exempt:
         return JSONResponse({"detail": "Permintaan ditolak"}, status_code=403)
     return await call_next(request)
 
@@ -81,7 +88,7 @@ def set_session_cookie(response: Response, token: str) -> None:
     )
 
 
-# Rute yang boleh dipakai kunci API (server MCP): baca data dan buat draf. Persetujuan, pengaturan,
+# Rute yang boleh dipakai kunci API dan token OAuth (server MCP): baca data dan buat draf. Persetujuan, pengaturan,
 # tim, import, dan kunci API sendiri hanya lewat aplikasi dengan cookie.
 KEY_ROUTES = {
     ("GET", "/api/me"), ("GET", "/api/products"), ("GET", "/api/customers"),
@@ -91,15 +98,22 @@ KEY_ROUTES = {
 }
 
 
+def bearer_user(conn, header: str, *, count: bool = True) -> dict | None:
+    """Pemilik kunci API (tn_) atau access token OAuth (tna_) di header Authorization."""
+    value = header.removeprefix("Bearer ").strip()
+    find = oauth.user_for_token if value.startswith(oauth.ACCESS_PREFIX) else auth.user_for_key
+    return run(find, conn, value, count=count)
+
+
 def current_user(request: Request, conn=Depends(database), niaga_session: str | None = Cookie(None)) -> dict:
     header = request.headers.get("authorization", "")
     if header.startswith("Bearer "):
         route = request.scope.get("route")
         if (request.method, getattr(route, "path", "")) not in KEY_ROUTES:
             raise HTTPException(403, "Kunci API hanya untuk membaca data dan membuat draf penawaran")
-        user = run(auth.user_for_key, conn, header.removeprefix("Bearer ").strip())
+        user = bearer_user(conn, header)
         if not user:
-            raise HTTPException(401, "Kunci API tidak berlaku atau sudah dicabut")
+            raise HTTPException(401, "Kunci API atau token tidak berlaku atau sudah dicabut")
         return user
     user = auth.user_for(conn, niaga_session)
     if not user:
@@ -551,6 +565,115 @@ def create_key(body: KeyRequest, user=Depends(current_user), conn=Depends(databa
 def revoke_key(key_id: str, user=Depends(current_user), conn=Depends(database)):
     auth.revoke_key(conn, user, key_id)
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- OAuth dan server MCP
+# Metadata dilayani di /.well-known/* dan endpoint MCP di /mcp lewat rewrite Next.js.
+
+class OAuthDecision(BaseModel):
+    params: dict[str, str]
+    approve: bool
+
+
+@app.exception_handler(oauth.OAuthError)
+async def oauth_error(request: Request, error: oauth.OAuthError):
+    return JSONResponse({"error": error.code, "error_description": error.description},
+                        status_code=error.status, headers={"Cache-Control": "no-store"})
+
+
+async def form_body(request: Request) -> dict:
+    """Body application/x-www-form-urlencoded; parameter ganda ditolak (RFC 6749)."""
+    raw = await request.body()
+    try:
+        pairs = parse_qsl(raw.decode(), keep_blank_values=True, max_num_fields=20) if len(raw) <= 10_000 else None
+    except ValueError:
+        pairs = None
+    if pairs is None or len(dict(pairs)) != len(pairs):
+        raise oauth.OAuthError("invalid_request", "Isi permintaan tidak valid")
+    return dict(pairs)
+
+
+@app.get("/api/oauth/protected-resource")
+def oauth_protected_resource():
+    return oauth.protected_resource()
+
+
+@app.get("/api/oauth/server-metadata")
+def oauth_server_metadata():
+    return oauth.server_metadata()
+
+
+@app.post("/api/oauth/register", status_code=201)
+def oauth_register(body: dict):
+    return JSONResponse(oauth.register(body), status_code=201, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/oauth/token")
+def oauth_token(form=Depends(form_body), conn=Depends(database)):
+    return JSONResponse(oauth.token(conn, form), headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/oauth/revoke")
+def oauth_revoke(form=Depends(form_body), conn=Depends(database)):
+    oauth.revoke_token(conn, form.get("token"))
+    return {}
+
+
+@app.get("/api/oauth/request")
+def oauth_request(request: Request, user=Depends(current_user)):
+    return {**oauth.check_request(dict(request.query_params)), "user": public_user(user)}
+
+
+@app.post("/api/oauth/decision")
+def oauth_decision(body: OAuthDecision, user=Depends(current_user), conn=Depends(database)):
+    return {"redirect": oauth.decide(conn, user, body.params, body.approve)}
+
+
+@app.get("/api/oauth/connections")
+def oauth_connections(user=Depends(current_user), conn=Depends(database)):
+    return {"url": oauth.resource_url(), "connections": oauth.connections(conn, user)}
+
+
+@app.delete("/api/oauth/connections/{grant_id}")
+def oauth_disconnect(grant_id: str, user=Depends(current_user), conn=Depends(database)):
+    oauth.disconnect(conn, user, grant_id)
+    return {"ok": True}
+
+
+class McpEndpoint:
+    """Server MCP online (streamable HTTP, tanpa sesi). Setiap permintaan harus membawa token atau kunci."""
+
+    async def __call__(self, scope, receive, send):
+        request = Request(scope, receive)
+        header = request.headers.get("authorization", "")
+        try:
+            user = await run_in_threadpool(self.user, header)
+        except HTTPException as error:
+            response = JSONResponse({"error": error.detail}, status_code=error.status_code)
+            return await response(scope, receive, send)
+        if not user:
+            challenge = (f'Bearer resource_metadata="{oauth.public_url()}/.well-known/oauth-protected-resource/mcp", '
+                         f'scope="{oauth.SCOPE}"')
+            if header:
+                challenge += ', error="invalid_token"'
+            response = JSONResponse({"error": "invalid_token" if header else "unauthorized"}, status_code=401,
+                                    headers={"WWW-Authenticate": challenge})
+            return await response(scope, receive, send)
+        if request.method != "POST":  # tidak ada stream dari server dan tidak ada sesi untuk dihapus
+            return await Response(status_code=405, headers={"Allow": "POST"})(scope, receive, send)
+        import mcp_server  # dimuat saat dipakai supaya permintaan lain tidak menunggu paket mcp
+
+        await mcp_server.handle(app, header, scope, receive, send)
+
+    @staticmethod
+    def user(header: str) -> dict | None:
+        if not header.startswith("Bearer "):
+            return None
+        with connect() as conn:
+            return bearer_user(conn, header, count=False)  # dihitung sekali, di rute API yang dipanggil tool
+
+
+app.router.routes.append(Route("/api/mcp", McpEndpoint()))
 
 
 # ---------------------------------------------------------------- asisten penawaran

@@ -8,6 +8,12 @@ import { Alert, AuthCard, BUTTON, Field } from "@/components/ui";
 import { api, type Me } from "@/lib/api";
 import { Busy } from "@/components/Loading";
 
+/** Tujuan setelah login. Hanya halaman izin OAuth, supaya link masuk tidak bisa mengalihkan ke situs lain. */
+function nextPath() {
+  const next = new URLSearchParams(window.location.search).get("lanjut") ?? "";
+  return next.startsWith("/otorisasi?") ? next : "/";
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const { errors, validate, clear } = useFieldErrors();
@@ -22,7 +28,7 @@ export default function LoginPage() {
     setBusy(true);
     try {
       await api<Me>("/api/auth/login", "POST", { email: form.get("email"), password: form.get("password") });
-      router.replace("/");
+      router.replace(nextPath());
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);

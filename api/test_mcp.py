@@ -1,18 +1,14 @@
 """F9: kunci API dan server MCP. Kunci mewarisi peran, tetapi hanya bisa membaca dan membuat draf."""
 
-import sys
+import json
 import unittest
 from datetime import date
-from pathlib import Path
 
 from fastapi.testclient import TestClient
 
 import auth
 import fixtures
 from testlib import fresh_database, leave_empty, session_user
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "mcp-server"))
-from tomniaga import ApiError, TomNiaga  # noqa: E402
 
 tearDownModule = leave_empty
 PASSWORD = "rahasia-uji-123"
@@ -45,8 +41,18 @@ class McpTest(unittest.TestCase):
     def client(self, key):
         return TestClient(self.app, headers={"Authorization": f"Bearer {key}"})
 
-    def tom(self, key):
-        return TomNiaga(client=self.client(key))
+    def rpc(self, key, method, params=None):
+        """Satu permintaan JSON-RPC ke endpoint MCP online."""
+        response = self.client(key).post("/api/mcp", headers={"Accept": "application/json, text/event-stream"},
+                                         json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}})
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()["result"]
+
+    def tool(self, key, name, **arguments):
+        """(hasil, error) dari satu tool. Tepat satu yang terisi."""
+        result = self.rpc(key, "tools/call", {"name": name, "arguments": arguments})
+        text = result["content"][0]["text"]
+        return (None, text) if result.get("isError") else (json.loads(text), None)
 
     def other_quote(self):
         """Satu draf milik perusahaan B, dibuat lewat aplikasi."""
@@ -230,39 +236,66 @@ class McpTest(unittest.TestCase):
         self.assertEqual(browser.delete(f"/api/keys/{created['id']}", headers=COOKIE_HEADERS).status_code, 200)
         self.assertEqual(browser.delete("/api/keys/bukan-uuid", headers=COOKIE_HEADERS).status_code, 404)
 
-    # ------------------------------------------------------------ klien MCP
+    # ------------------------------------------------------------ endpoint MCP
 
-    def test_mcp_client_tools(self):
-        tom = self.tom(self.key(self.a, "manager"))
-        self.assertEqual(tom.profile()["peran"], "manager")
-        product = tom.products("mie")["produk"][0]
+    def test_mcp_handshake_and_tool_list(self):
+        key = self.key(self.a, "manager")
+        info = self.rpc(key, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                            "clientInfo": {"name": "uji", "version": "1"}})
+        self.assertEqual(info["serverInfo"]["name"], "Tom Niaga")
+        tools = {t["name"]: t for t in self.rpc(key, "tools/list")["tools"]}
+        self.assertEqual(set(tools), {
+            "profil_saya", "cari_produk", "cari_pelanggan", "hitung_penawaran", "buat_draf_penawaran",
+            "daftar_penawaran", "lihat_penawaran", "ringkasan_penjualan", "skema_data", "jalankan_sql"})
+        writers = [n for n, t in tools.items() if not t["annotations"]["readOnlyHint"]]
+        self.assertEqual(writers, ["buat_draf_penawaran"])
+
+    def test_mcp_tools(self):
+        key = self.key(self.a, "manager")
+        ok = lambda name, **a: self.assertIsNone((r := self.tool(key, name, **a))[1]) or r[0]
+        self.assertEqual(ok("profil_saya")["peran"], "manager")
+        product = ok("cari_produk", kata="mie")["produk"][0]
         self.assertNotIn("harga_pokok", product)
-        customer = tom.customers()["pelanggan"][0]
-        preview = tom.preview(customer["id"], [{"produk_id": product["id"], "jumlah": 10, "diskon_persen": 3}])
+        customer = ok("cari_pelanggan")["pelanggan"][0]
+        preview = ok("hitung_penawaran", pelanggan_id=customer["id"],
+                     baris=[{"produk_id": product["id"], "jumlah": 10, "diskon_persen": 3}])
         self.assertEqual(preview["status"], "ok")
         self.assertEqual(preview["baris"][0]["tingkat"], "Grosir")
-        draft = tom.create_draft(customer["id"], [{"produk_id": product["id"], "jumlah": 10}], "dari Claude")
+        draft = ok("buat_draf_penawaran", pelanggan_id=customer["id"], catatan="dari Claude",
+                   baris=[{"produk_id": product["id"], "jumlah": 10}])
         self.assertEqual(draft["status"], "draft")
         self.assertTrue(draft["link"].endswith(f"/penawaran/{draft['id']}"))
-        self.assertIn(draft["id"], [q["id"] for q in tom.quotes("draft")["penawaran"]])
-        self.assertEqual(tom.quote(draft["id"])["catatan"], "dari Claude")
-        self.assertIn("sales_lines", tom.schema()["schema"])
-        self.assertIn("month", tom.dashboard())
-        ok = tom.sql("SELECT count(*) AS n FROM products")
-        self.assertEqual(ok["jumlah_baris"], 1)
-        rejected = tom.sql("DELETE FROM invoices")
-        self.assertIn("error", rejected)
-        with self.assertRaises(ApiError):
-            tom.quotes("bukan-status")
-        with self.assertRaises(ApiError):
-            tom.preview(customer["id"], [{"produk_id": product["id"]}])
-        with self.assertRaises(ApiError) as raised:
-            self.tom(self.key(self.a, "sales")).sql("SELECT 1")
-        self.assertTrue(str(raised.exception))
+        self.assertNotIn("api.internal", draft["link"])
+        self.assertIn(draft["id"], [q["id"] for q in ok("daftar_penawaran", status="draft")["penawaran"]])
+        self.assertEqual(ok("lihat_penawaran", penawaran_id=draft["id"])["catatan"], "dari Claude")
+        self.assertIn("sales_lines", ok("skema_data")["schema"])
+        self.assertIn("month", ok("ringkasan_penjualan"))
+        self.assertEqual(ok("jalankan_sql", sql="SELECT count(*) AS n FROM products")["jumlah_baris"], 1)
+        self.assertIn("error", ok("jalankan_sql", sql="DELETE FROM invoices"))
+        self.assertTrue(self.tool(key, "daftar_penawaran", status="bukan-status")[1])
+        self.assertTrue(self.tool(key, "hitung_penawaran", pelanggan_id=customer["id"],
+                                  baris=[{"produk_id": product["id"]}])[1])
+        self.assertTrue(self.tool(self.key(self.a, "sales"), "jalankan_sql", sql="SELECT 1")[1])
 
-    def test_mcp_client_requires_key(self):
-        with self.assertRaises(ApiError):
-            TomNiaga(key="")
+    def test_mcp_isolates_tenants_between_requests(self):
+        """Proses yang sama melayani semua perusahaan, jadi identitas tidak boleh terbawa antar permintaan."""
+        theirs = self.other_quote()["id"]
+        key_a, key_b = self.key(self.a, "owner", "A"), self.key(self.b, "owner", "B")
+        names = {k: self.tool(k, "profil_saya")[0]["perusahaan"] for k in (key_a, key_b, key_a, key_b)}
+        self.assertEqual(len(set(names.values())), 2)
+        self.assertEqual(self.tool(key_b, "lihat_penawaran", penawaran_id=theirs)[0]["id"], theirs)
+        self.assertTrue(self.tool(key_a, "lihat_penawaran", penawaran_id=theirs)[1])
+
+    def test_mcp_requires_credentials(self):
+        body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+        browser = TestClient(self.app)
+        browser.post("/api/auth/login", headers=COOKIE_HEADERS, json={
+            "email": self.users[(self.a, "owner")]["email"], "password": PASSWORD})
+        for client in (TestClient(self.app), browser, self.client("tn_palsu"), self.client("tna_palsu")):
+            response = client.post("/api/mcp", json=body)
+            self.assertEqual(response.status_code, 401)
+            self.assertIn("/.well-known/oauth-protected-resource/mcp", response.headers["www-authenticate"])
+        self.assertEqual(self.client(self.key(self.b, "manager")).get("/api/mcp").status_code, 405)
 
 
 if __name__ == "__main__":

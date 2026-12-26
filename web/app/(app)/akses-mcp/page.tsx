@@ -7,10 +7,11 @@ import { useFieldErrors } from "@/components/FormErrors";
 import { api, formatDate } from "@/lib/api";
 import { TableSkeleton, Busy } from "@/components/Loading";
 
+type Connection = { id: string; client_name: string; created_at: string; last_used_at: string | null };
 type ApiKey = { id: string; name: string; prefix: string; created_at: string; last_used_at: string | null; revoked_at: string | null };
 
 const TOOLS = [
-  ["profil_saya", "Pemilik kunci, peran, dan perusahaan"],
+  ["profil_saya", "Akun yang terhubung, peran, dan perusahaan"],
   ["cari_produk, cari_pelanggan", "Katalog dan pelanggan (sales: pelanggannya sendiri)"],
   ["hitung_penawaran", "Harga, tingkat, dan batas diskon dihitung server"],
   ["buat_draf_penawaran", "Menyimpan draf saja; pengajuan dan persetujuan tetap di aplikasi"],
@@ -18,23 +19,12 @@ const TOOLS = [
   ["ringkasan_penjualan, skema_data, jalankan_sql", "Analitik read-only (owner dan manajer)"],
 ];
 
-function config(key: string, origin: string) {
-  return JSON.stringify({
-    mcpServers: {
-      "tom-niaga": {
-        command: "/path/ke/sales-copilot-b2b/mcp-server/.venv/bin/python",
-        args: ["/path/ke/sales-copilot-b2b/mcp-server/server.py"],
-        env: { TOM_NIAGA_API_KEY: key, TOM_NIAGA_URL: origin },
-      },
-    },
-  }, null, 2);
-}
-
 export default function McpAccessPage() {
   const me = useMe();
   const [keys, setKeys] = useState<ApiKey[] | null>(null);
+  const [remote, setRemote] = useState<{ url: string; connections: Connection[] } | null>(null);
   const [error, setError] = useState("");
-  const [name, setName] = useState("Claude Desktop");
+  const [name, setName] = useState("");
   const [created, setCreated] = useState<{ key: string; name: string } | null>(null);
   const [copied, setCopied] = useState("");
   const [busy, setBusy] = useState("");
@@ -43,6 +33,7 @@ export default function McpAccessPage() {
 
   const load = useCallback(() => {
     api<{ keys: ApiKey[] }>("/api/keys").then((d) => setKeys(d.keys)).catch((e) => setError((e as Error).message));
+    api<{ url: string; connections: Connection[] }>("/api/oauth/connections").then(setRemote).catch((e) => setError((e as Error).message));
   }, []);
   useEffect(load, [load]);
 
@@ -78,12 +69,25 @@ export default function McpAccessPage() {
     }
   }
 
+  async function disconnect(id: string) {
+    setError("");
+    setBusy(id);
+    try {
+      await api(`/api/oauth/connections/${id}`, "DELETE");
+      setConfirming("");
+      load();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy("");
+    }
+  }
+
   async function copy(text: string, what: string) {
     await navigator.clipboard.writeText(text).catch(() => null);
     setCopied(what);
   }
 
-  const origin = typeof window === "undefined" ? "" : window.location.origin;
   const active = keys?.filter((k) => !k.revoked_at).length ?? 0;
 
   return (
@@ -91,18 +95,60 @@ export default function McpAccessPage() {
       <div>
         <h1 className="text-2xl font-semibold">Akses MCP</h1>
         <p className="mt-1 max-w-3xl text-sm text-slate-500">
-          Hubungkan Claude Desktop atau klien MCP lain ke data {me.tenant.name}. Kunci mewarisi peran Anda, tetapi hanya bisa
+          Hubungkan Claude atau klien MCP lain ke data {me.tenant.name}. Aksesnya mengikuti peran Anda, tetapi hanya untuk
           membaca data dan membuat draf penawaran: tidak bisa mengajukan, menyetujui, mengubah aturan, atau melihat harga pokok.
         </p>
       </div>
       {error && <Alert>{error}</Alert>}
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5">
-        <h2 className="font-semibold">Buat kunci</h2>
+        <h2 className="font-semibold">Hubungkan Claude</h2>
+        <p className="mt-1 text-sm text-slate-500">Berlaku untuk Claude di web, desktop, dan HP. Tidak perlu memasang apa pun.</p>
+        <div className="mt-4 flex max-w-xl gap-2">
+          <input readOnly value={remote?.url ?? "Memuat…"} className={`${INPUT} font-mono text-xs`} onFocus={(e) => e.target.select()} aria-label="URL server MCP" />
+          <button onClick={() => remote && copy(remote.url, "url")} disabled={!remote} className={BUTTON}>{copied === "url" ? "Tersalin" : "Salin"}</button>
+        </div>
+        <ol className="mt-4 list-decimal space-y-1 pl-5 text-sm text-slate-600">
+          <li>Di Claude, buka pengaturan <b className="font-medium text-ink">Connectors</b>, pilih <b className="font-medium text-ink">Add</b>, lalu <b className="font-medium text-ink">Add custom connector</b>.</li>
+          <li>Tempel URL di atas, lalu simpan.</li>
+          <li>Hubungkan, masuk dengan akun Tom Niaga Anda, dan tekan <b className="font-medium text-ink">Izinkan</b>.</li>
+        </ol>
+        <h3 className="mt-5 text-sm font-medium">Koneksi aktif</h3>
+        {!remote && <p className="mt-2 text-sm text-slate-500" role="status">Memuat…</p>}
+        {remote?.connections.length === 0 && <p className="mt-2 text-sm text-slate-500">Belum ada aplikasi yang terhubung.</p>}
+        {!!remote?.connections.length && (
+          <ul className="mt-2 divide-y divide-slate-100 border-y border-slate-100">
+            {remote.connections.map((c) => (
+              <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-sm">
+                <div>
+                  <p className="font-medium">{c.client_name}</p>
+                  <p className="text-xs text-slate-500">
+                    Terhubung {formatDate(c.created_at)} · {c.last_used_at ? `terakhir dipakai ${formatDate(c.last_used_at)}` : "belum pernah dipakai"}
+                  </p>
+                </div>
+                {confirming === c.id ? (
+                  <span className="inline-flex flex-wrap gap-2">
+                    <button onClick={() => disconnect(c.id)} disabled={busy === c.id} className={`${BUTTON} bg-red-600! hover:bg-red-700!`}>
+                      {busy === c.id ? <Busy>Memutus…</Busy> : "Ya, putuskan"}
+                    </button>
+                    <button onClick={() => setConfirming("")} className={BUTTON_GHOST}>Batal</button>
+                  </span>
+                ) : (
+                  <button onClick={() => setConfirming(c.id)} className={BUTTON_GHOST}>Putuskan</button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-5">
+        <h2 className="font-semibold">Kunci API untuk klien lain</h2>
+        <p className="mt-1 text-sm text-slate-500">Hanya untuk klien MCP yang tidak bisa login seperti Claude. URL-nya sama.</p>
         <form noValidate onSubmit={create} className="mt-4 flex flex-wrap items-start gap-3">
           <div className="w-full max-w-xs">
             <Field label="Nama kunci" name="name" required maxLength={60} value={name} error={errors.name}
-              placeholder="mis. Claude Desktop di laptop" onChange={(e) => { setName(e.target.value); clear("name"); }} />
+              placeholder="mis. Skrip laporan mingguan" onChange={(e) => { setName(e.target.value); clear("name"); }} />
           </div>
           <button type="submit" disabled={busy === "create"} className={`${BUTTON} sm:mt-7`}>
             {busy === "create" ? <Busy>Membuat…</Busy> : "Buat kunci"}
@@ -118,14 +164,8 @@ export default function McpAccessPage() {
               <button onClick={() => copy(created.key, "key")} className={BUTTON_GHOST}>{copied === "key" ? "Tersalin" : "Salin"}</button>
             </div>
             <p className="text-sm text-brand-800">
-              Tambahkan ke <code className="rounded bg-white px-1">claude_desktop_config.json</code> (ganti <code className="rounded bg-white px-1">/path/ke</code> dengan lokasi repo), lalu mulai ulang Claude Desktop:
+              Kirim di setiap permintaan ke URL di atas sebagai header <code className="rounded bg-white px-1">Authorization: Bearer &lt;kunci&gt;</code>.
             </p>
-            <div className="relative">
-              <pre className="overflow-x-auto rounded-lg bg-white p-3 text-xs">{config(created.key, origin)}</pre>
-              <button onClick={() => copy(config(created.key, origin), "config")} className={`${BUTTON_GHOST} absolute right-2 top-2`}>
-                {copied === "config" ? "Tersalin" : "Salin"}
-              </button>
-            </div>
           </div>
         )}
       </section>
@@ -187,7 +227,7 @@ export default function McpAccessPage() {
             </div>
           ))}
         </dl>
-        <p className="mt-3 text-xs text-slate-500">Batas 600 permintaan per jam per kunci. Kunci berhenti berlaku jika dicabut atau akun dinonaktifkan.</p>
+        <p className="mt-3 text-xs text-slate-500">Batas 600 permintaan per jam per koneksi atau kunci. Akses berhenti jika diputus, dicabut, atau akun dinonaktifkan.</p>
       </section>
     </div>
   );

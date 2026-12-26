@@ -87,7 +87,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <p className="text-sm font-medium">{me.name}</p>
               <p className="text-xs text-slate-500">{ROLE_LABEL[me.role]} · {me.tenant.name}</p>
             </div>
-            <Link href="/akses-mcp" title="Hubungkan Claude Desktop lewat MCP"
+            <Link href="/akses-mcp" title="Hubungkan Claude lewat MCP"
               className={`rounded-lg px-2.5 py-1.5 text-sm font-medium transition ${pathname.startsWith("/akses-mcp") ? "bg-brand-50 text-brand-800" : "text-slate-600 hover:bg-slate-50"}`}>
               Akses MCP
             </Link>

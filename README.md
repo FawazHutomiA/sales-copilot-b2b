@@ -10,8 +10,8 @@ Proyek portofolio; pembayaran dan paket disimulasikan.
 | | |
 |---|---|
 | Stack | FastAPI + agent loop buatan sendiri · Gemini `gemini-3.5-flash-lite` · PostgreSQL (Neon) · Next.js 16 + Tailwind 4 · Vercel |
-| Kualitas | 161 unit test · evals 146/148 dengan Gemini asli, SQL 30/30 (lihat [Evals](#evals)) |
-| Status | F0–F9 selesai dan online, termasuk server MCP untuk Claude Desktop |
+| Kualitas | 179 unit test · evals 146/148 dengan Gemini asli, SQL 30/30 (lihat [Evals](#evals)) |
+| Status | F0–F9 selesai dan online, termasuk server MCP yang bisa dihubungkan dari Claude |
 
 ## Yang membuat proyek ini menarik
 
@@ -186,15 +186,17 @@ penawaran, pribadi, dan dicatat di `llm_calls` dengan fitur `analytics`.
 
 ## Server MCP
 
-Claude Desktop (atau klien MCP lain) bisa bertanya ke data Tom Niaga dan menyusun draf penawaran lewat
-server MCP di `mcp-server/`. Server ini **klien tipis**: setiap tool memanggil API Tom Niaga dengan kunci
-API pengguna, jadi peran, isolasi perusahaan, mesin harga, dan validator SQL tetap ditegakkan oleh API.
+Claude (web, desktop, HP, Claude Code) atau klien MCP lain bisa bertanya ke data Tom Niaga dan menyusun
+draf penawaran lewat server MCP online di **`https://tom-niaga.vercel.app/mcp`**. Tidak ada yang dipasang
+di komputer pengguna. Setiap tool memanggil rute API yang sama dengan aplikasi, di proses yang sama, jadi
+peran, isolasi perusahaan, mesin harga, dan validator SQL tetap ditegakkan oleh API.
 
 ```mermaid
 flowchart LR
-    CD([Claude Desktop]) -->|stdio| MS[mcp-server/server.py<br/>10 tool]
-    MS -->|Authorization: Bearer tn_...| API[API Tom Niaga]
-    API -->|rute KEY_ROUTES, wewenang tanpa KEY_DENIED| DB[(PostgreSQL + RLS)]
+    C([Claude]) -->|"HTTPS /mcp, Bearer token"| MS["api/mcp_server.py<br/>10 tool, tanpa sesi"]
+    MS -->|rute KEY_ROUTES, wewenang tanpa KEY_DENIED| API[Rute API Tom Niaga]
+    API --> DB[(PostgreSQL + RLS)]
+    C -.->|"OAuth 2.1 + PKCE"| O["/otorisasi: login lalu Izinkan"]
 ```
 
 | Tool | Isi |
@@ -206,39 +208,34 @@ flowchart LR
 | `daftar_penawaran`, `lihat_penawaran` | Status, baris, riwayat |
 | `ringkasan_penjualan`, `skema_data`, `jalankan_sql` | Dashboard dan SQL read-only (owner dan manajer) |
 
-Kunci API (`tn_...`) dibuat sendiri oleh setiap pengguna di menu **Akses MCP**:
+Cara menghubungkan Claude: **Connectors → Add → Add custom connector**, tempel URL di atas, lalu masuk
+dengan akun Tom Niaga dan tekan **Izinkan**. Koneksi terlihat dan bisa diputus di menu **Akses MCP**.
 
-- Ditampilkan sekali; database hanya menyimpan hash SHA-256. Maksimal 5 kunci aktif per pengguna,
-  600 permintaan per jam per kunci. Kunci berhenti berlaku saat dicabut atau akunnya dinonaktifkan.
-- Kunci mewarisi peran pemiliknya, dikurangi `approve`, `manage_settings`, `manage_team`, `view_team`,
-  dan `manage_catalog` (`auth.KEY_DENIED`). Karena itu harga pokok dan margin tidak pernah keluar lewat
-  kunci, bahkan milik owner.
-- Selain itu, kunci hanya bisa memakai rute di `main.KEY_ROUTES` (baca data, hitung, buat draf, SQL
-  analitik). Mengajukan, menyetujui, mengubah aturan, import, chat, dan mengelola kunci ditolak 403.
-- Permintaan dengan header `Authorization: Bearer` tidak pernah memakai cookie, jadi pengecualian
-  CSRF untuk kunci tidak bisa dipakai menumpang sesi browser.
-- Draf yang dibuat lewat kunci diberi catatan "Dibuat lewat kunci API (MCP)" di riwayatnya.
+Login (`api/oauth.py`):
 
-Pasang di Claude Desktop:
+- OAuth 2.1 dengan PKCE S256, klien publik, dan Dynamic Client Registration. Metadata ada di
+  `/.well-known/oauth-protected-resource` dan `/.well-known/oauth-authorization-server`.
+- Kode izin hanya bisa dikirim ke callback Claude atau localhost (Claude Code). Kode berlaku 5 menit dan
+  sekali pakai; memakainya dua kali mencabut koneksi.
+- Access token berlaku 1 jam. Refresh token 30 hari dan dirotasi; memakai yang lama lagi (setelah jeda
+  60 detik untuk jaringan putus) mencabut koneksi. Database hanya menyimpan hash SHA-256.
+- Maksimal 10 koneksi per pengguna; yang paling lama tidak dipakai diputus.
 
-```bash
-cd mcp-server && python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt
-```
+Klien MCP yang tidak mendukung login ini bisa memakai kunci API (`tn_...`) dari menu Akses MCP sebagai
+header `Authorization: Bearer`. Kunci ditampilkan sekali, maksimal 5 aktif per pengguna.
 
-Lalu tambahkan ke `claude_desktop_config.json` dan mulai ulang Claude Desktop (halaman Akses MCP
-menampilkan potongan ini dengan kunci yang baru dibuat):
+Pembatasan yang berlaku untuk token maupun kunci:
 
-```json
-{
-  "mcpServers": {
-    "tom-niaga": {
-      "command": "/path/ke/sales-copilot-b2b/mcp-server/.venv/bin/python",
-      "args": ["/path/ke/sales-copilot-b2b/mcp-server/server.py"],
-      "env": { "TOM_NIAGA_API_KEY": "tn_...", "TOM_NIAGA_URL": "https://tom-niaga.vercel.app" }
-    }
-  }
-}
-```
+- Mewarisi peran pemiliknya, dikurangi `approve`, `manage_settings`, `manage_team`, `view_team`, dan
+  `manage_catalog` (`auth.KEY_DENIED`). Karena itu harga pokok dan margin per produk tidak pernah keluar,
+  bahkan untuk owner.
+- Hanya rute di `main.KEY_ROUTES` (baca data, hitung, buat draf, SQL analitik). Mengajukan, menyetujui,
+  mengubah aturan, import, chat, dan mengelola akses ditolak 403.
+- 600 permintaan per jam per koneksi atau kunci. Berhenti berlaku saat diputus, dicabut, atau akun
+  dinonaktifkan.
+- Permintaan dengan header `Authorization: Bearer` tidak pernah memakai cookie, jadi pengecualian CSRF
+  tidak bisa dipakai menumpang sesi browser.
+- Draf yang dibuat lewat MCP diberi catatan asalnya di riwayat.
 
 ## Struktur
 
@@ -265,7 +262,8 @@ menampilkan potongan ini dengan kunci yang baru dibuat):
 | `api/sales_data.py` | Import CSV faktur penjualan dan target sales |
 | `api/fixtures.py`, `api/fixture_data.py` | Data uji fiktif dua tenant (FMCG dan bahan bangunan), hanya dipakai tes |
 | `evals/` | Evals enam suite dengan Gemini asli: kasus, penilai, runner |
-| `mcp-server/` | Server MCP stdio (`server.py`) dan klien API (`tomniaga.py`) |
+| `api/oauth.py` | Login OAuth untuk server MCP: registrasi klien, izin, kode, token, koneksi |
+| `api/mcp_server.py`, `api/mcp_client.py` | Server MCP online (10 tool) dan pemanggil rute API-nya |
 | `web/` | Frontend Next.js 16 + Tailwind 4 |
 
 Browser hanya bicara ke Next.js; permintaan `/api/*` diteruskan ke FastAPI (`API_URL`), jadi cookie
@@ -359,7 +357,8 @@ cd api && .venv/bin/python -m unittest -v
 | `test_fixtures.py` | Data uji: akun, 12 bulan data dan target, total faktur cocok, pembuatan ulang yang aman |
 | `test_model_client.py` | Klien Gemini langsung gagal saat kuota habis, tidak menunggu Retry-After (tanpa database) |
 | `test_evals.py` | Penilai evals (tanpa database dan tanpa API) |
-| `test_mcp.py` | Kunci API: wewenang tanpa keputusan, hanya rute baca dan draf, harga pokok tersembunyi, terkunci per perusahaan, batas sales, cabut dan akun nonaktif, batas kunci dan permintaan, header Bearer tidak memakai cookie, tool klien MCP |
+| `test_mcp.py` | Kunci API: wewenang tanpa keputusan, hanya rute baca dan draf, harga pokok tersembunyi, terkunci per perusahaan, batas sales, cabut dan akun nonaktif, batas kunci dan permintaan, header Bearer tidak memakai cookie, endpoint MCP dan semua tool, identitas tidak terbawa antar permintaan |
+| `test_oauth.py` | Login OAuth: alur penuh, redirect asing, PKCE, kode sekali pakai, rotasi token, putus koneksi, batas |
 
 ## Evals
 
@@ -437,4 +436,4 @@ Temuan yang diperbaiki:
 | F6 | Paket, kuota, dan biaya LLM per tenant | Selesai |
 | F7 | Evals enam suite | Selesai (146/148) |
 | F8 | Deploy dan dokumentasi | Selesai |
-| F9 | MCP server: kunci API per pengguna, 10 tool, halaman Akses MCP | Selesai |
+| F9 | Server MCP online: login OAuth, kunci API, 10 tool, halaman Akses MCP | Selesai |
